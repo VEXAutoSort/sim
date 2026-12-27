@@ -82,7 +82,7 @@ export class Cycle {
       if (!CONFIG.overlap) while (this.rampBusy) yield;
     }
     while (this.rampBusy) yield;
-    this.phase = 'finished'; yield* this.move([HOME], 2.4); this.say('done');
+    this.phase = 'finished'; yield* this.aim(chuteTurn(3)); yield* this.move([HOME], 2.4); this.say('done');       // the chute may be pointing at where the arm parks
   }
 
   // one smooth motion through the given poses, finishing at rest a little before its time is up
@@ -147,12 +147,15 @@ export class Cycle {
   }
 
   // --- the ramp's program ------------------------------------------------------------
+  * aim(b) {
+    const a = this.turn, rate = CONFIG.ramp.degPerS * DEG, T = Math.max(0.05, Math.abs(b - a) / rate + 0.35), n = steps(T);
+    if (Math.abs(b - a) > 1e-9) for (let i = 1; i <= n; i += 1) { this.turn = a + (b - a) * swing(i / n, 0.35 / T); this.world.setRamp(this.turn, 0); yield; }
+    this.turn = b; this.world.setRamp(b, 0);
+  }
   * dispatch(p) {
     const w = this.world, C = CONFIG.ramp; yield* wait(CONFIG.classifier.settleS);
     const bin = BINS.findIndex((b) => b.id === p.type.cat); this.say('read', p, bin);
-    const a = this.turn, b = chuteTurn(bin), rate = C.degPerS * DEG, T = Math.max(0.05, Math.abs(b - a) / rate + 0.35), n = steps(T);
-    if (Math.abs(b - a) > 1e-9) for (let i = 1; i <= n; i += 1) { this.turn = a + (b - a) * swing(i / n, 0.35 / T); w.setRamp(this.turn, 0); yield; }
-    this.turn = b; w.setRamp(b, 0); yield* wait(0.08);
+    const b = chuteTurn(bin); yield* this.aim(b); yield* wait(0.08);
     const up = steps(C.lowerS); for (let i = 1; i <= up; i += 1) { this.tip = C.loweredDeg * DEG * ease(i / up); w.setRamp(b, this.tip); yield; }
     p.state = 'chute'; w.split(4); let t = 0;
     const gone = () => { const c = w.pos(p); return hypot(c[0], c[1]) > 262 || c[2] < 62; };

@@ -15,7 +15,7 @@ const ACROSS = V(0.1, 1, 1.06).normalize(), ALONG = V(-1, 0.25, 1.2).normalize()
 
 export class Stage {
   constructor(canvas) {
-    softShadows(); this.canvas = canvas; const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+    const fine = devicePixelRatio >= 1.5; softShadows(fine); this.canvas = canvas; const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     r.toneMapping = THREE.NeutralToneMapping; r.toneMappingExposure = 1; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.info.autoReset = false;
     const s = this.scene = new THREE.Scene(); s.background = new THREE.Color(BACKDROP); s.environment = studio(r); s.environmentIntensity = 0.55; s.environmentRotation.set(Math.PI / 2, 0, 0);
 
@@ -33,9 +33,11 @@ export class Stage {
 
     const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType }); this.composer = new EffectComposer(r, target);
     const ao = this.ao = new N8AOPass(s, c, 4, 4); ao.configuration.aoRadius = 34; ao.configuration.distanceFalloff = 0.6; ao.configuration.intensity = 2.4; ao.configuration.color = new THREE.Color(0x0b0d12); ao.configuration.gammaCorrection = false; ao.configuration.halfRes = true; ao.configuration.depthAwareUpsampling = true; ao.setQualityMode('Medium'); ao.configuration.denoiseRadius = 8; ao.configuration.denoiseIterations = 2; ao.beautyRenderTarget.samples = 4;
+    if (fine) { ao.configuration.aoSamples = 8; ao.configuration.denoiseSamples = 4; }
+    ao.configuration.transparencyAware = false;           // or it draws the scene twice more with nearly everything hidden, and that is the shadow map the next picture gets
     this.composer.addPass(ao); this.composer.addPass(new OutputPass());
 
-    this.quality = 1; this.slow = 0; this.eyes = {
+    this.quality = 1; this.speed = { late: 0, mean: 0, since: 0, steps: 0, was: 0, climbing: false, slips: 0, capped: false }; this.eyes = {
       tray: this.eye([466.9, -75.9, 523], [0, 0.4226, -0.9063], [0, -0.9063, -0.4226], [469.9, 50.5, 80], 0.36),
       ramp: this.eye([0.83, 2.2, 324], [0, 0, -1], [0, -1, 0], [0, 14, 182], 0.66),
     };
@@ -84,8 +86,17 @@ export class Stage {
     this.controls.update(dt); this.renderer.info.reset();
     // A pixel far away covers more of the bench. Without this much slack, a flat floor shades itself.
     this.ao.configuration.biasOffset = (this.camera.position.distanceTo(this.controls.target) * 1.1) / (this.h * this.renderer.getPixelRatio()); this.composer.render(dt);
-    // if this computer cannot keep up, draw fewer pixels rather than fewer frames
-    this.slow += ((dt > 0.024 ? 1 : dt < 0.0185 ? -0.4 : 0) - this.slow * 0.01) * Math.min(1, dt * 30) * 0.05;
-    if (this.slow > 0.9 && this.quality > 0.5) { this.quality = Math.max(0.5, this.quality * 0.82); this.slow = 0; this.resize(); }
   }
+
+  // If this computer cannot keep up, draw fewer pixels rather than fewer frames, and try for
+  // more again later. If fewer pixels change nothing, it is the browser holding back, to save
+  // the battery say, so leave the picture sharp. `dt` is how long the last frame really took.
+  pace(dt) {
+    const s = this.speed; if (s.capped) return;
+    s.late += ((dt > 0.024 ? 1 : 0) - s.late) * Math.min(1, dt / 1.5); s.mean = s.mean ? s.mean + (dt - s.mean) * Math.min(1, dt / 0.6) : dt; s.since += dt;
+    if (s.late > 0.25 && this.quality > 0.5) {
+      if (s.climbing) { s.climbing = false; s.slips += 1; } if (!s.steps) s.was = s.mean; s.steps += 1; s.capped = s.steps === 5 && s.mean > s.was * 0.93; this.sharpness(s.capped ? 1 : this.quality * 0.88);
+    } else if (this.quality < 1 && s.since > 10 && s.late < 0.01 && s.slips < 2) { s.climbing = true; s.steps = 0; this.sharpness(this.quality / 0.88); }
+  }
+  sharpness(q) { this.quality = Math.min(1, Math.max(0.5, q)); this.speed.late = 0; this.speed.since = 0; this.resize(); }
 }

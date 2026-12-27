@@ -7,7 +7,7 @@ h1 { position: fixed; top: calc(var(--gap) - 2px); left: calc(var(--gap) + 4px);
 
 #bins { position: fixed; inset: 0; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity .6s ease; }
 .ready #bins { opacity: 1; }
-#bins span { position: absolute; left: 0; top: 0; font-size: 13px; font-weight: 600; white-space: nowrap; }
+#bins span { position: absolute; left: 0; top: 0; font-size: 13px; font-weight: 600; white-space: nowrap; transition: opacity .15s ease; }
 #bins i { font-style: normal; font-weight: 400; color: var(--soft); font-variant-numeric: tabular-nums; padding-left: 5px; }
 
 .feeds { position: fixed; top: var(--gap); right: var(--gap); width: min(clamp(280px, 28vw, 440px), 72vh); display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }

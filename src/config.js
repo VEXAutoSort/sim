@@ -47,5 +47,7 @@ export const BINS = [
 
 // The buckets the page plays, one after another. The physics is exactly repeatable, and each of
 // these has been run from the first part to the last with tools/check-run.mjs: all 225 in the
-// right bin, nothing dropped or left behind, no joint past its stop.
-export const RUNS = [1, 2, 3, 4];
+// right bin, 10 to 20 out at every opening, nothing dropped or left behind, no joint past its
+// stop, and the arm never touching the machine. Change anything a run depends on and they all
+// need running again.
+export const RUNS = [1, 2, 5, 7, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20];

@@ -16,7 +16,7 @@ The arm is an SO-101 with its real link lengths and joint limits. Before each pi
 
 The order of operations, timings and angles follow `cycle.py` and `config.yaml` in the machine's own repo.
 
-Runs are repeatable. The page picks from a list in `src/config.js`, and every run on it has been checked from the first part to the last with `tools/check-run.mjs`.
+Runs are repeatable. The page picks from a list in `src/config.js`, and every run on it has been checked from the first part to the last with `tools/check-run.mjs`. Runs that failed a check were left off. In one, the heap gave way and a single opening let out 25 parts. In another, two parts in the bucket ended up overlapping.
 
 ## What is simplified
 

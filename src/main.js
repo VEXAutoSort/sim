@@ -102,22 +102,28 @@ function apart(ring, x, y, hw, hh) {
   return ring.some((p, i) => { const q = ring[(i + 1) % ring.length]; let nx = q[1] - p[1], ny = p[0] - q[0]; if ((cx - p[0]) * nx + (cy - p[1]) * ny > 0) { nx = -nx; ny = -ny; } return (x - p[0]) * nx + (y - p[1]) * ny - Math.abs(nx) * hw - Math.abs(ny) * hh > 0; });
 }
 const spot = new THREE.Vector3(), toPixels = (p) => { spot.copy(p).project(camera); return [((spot.x + 1) / 2) * stage.w, ((1 - spot.y) / 2) * stage.h]; };
+let panels = null;                                        // the title, the cameras and the controls: a label that would run under one, or off the edge, is left out
 function label() {
-  const at = spots(toPixels); tags.forEach((t, i) => { const [x, y] = at[i], hidden = spot.copy(t.end).project(camera).z > 1 || x < -60 || x > stage.w + 60 || y < -20 || y > stage.h + 20; t.el.style.visibility = hidden ? 'hidden' : 'visible'; if (!hidden) t.el.style.transform = `translate(${(x - t.w / 2).toFixed(1)}px, ${(y - t.h / 2).toFixed(1)}px)`; });
+  panels ||= ['h1', '.feeds', '.console'].map((q) => document.querySelector(q).getBoundingClientRect());
+  const at = spots(toPixels); tags.forEach((t, i) => {
+    const [x, y] = at[i], x0 = x - t.w / 2 - 4, x1 = x + t.w / 2 + 4, y0 = y - t.h / 2 - 2, y1 = y + t.h / 2 + 2, behind = spot.copy(t.end).project(camera).z > 1;
+    const seen = !behind && x0 > 0 && x1 < stage.w && y0 > 0 && y1 < stage.h && !panels.some((r) => x1 > r.left && x0 < r.right && y1 > r.top && y0 < r.bottom);
+    t.el.style.opacity = seen ? 1 : 0; if (!behind) t.el.style.transform = `translate(${(x - t.w / 2).toFixed(1)}px, ${(y - t.h / 2).toFixed(1)}px)`;
+  });
 }
 
 // ------------------------------------------------------------------------- frame
 let last = performance.now(), shown = false;
 function frame(now) {
-  requestAnimationFrame(frame); const dt = Math.min(0.1, Math.max(0.001, (now - last) / 1000)); last = now;
+  requestAnimationFrame(frame); const took = (now - last) / 1000, dt = Math.min(0.1, Math.max(0.001, took)); last = now;
   if (player.tick(document.hidden ? 0 : dt)) {           // until a new run has something to show, the last picture stays up
     if (fleet.types !== player.types) fleet.load(player.types);
     machine.pose(player); for (const id of player.dirty()) fleet.place(id, player.part(id, xyz));
     const id = watched(); fleet.mark(id, id >= 0 ? player.part(id, xyz) : null);
     if (!shown) { shown = true; home(); document.body.classList.add('ready'); } if (player.complete && player.playing) play(false);
   }
-  if (!shown) return; steer(dt); fleet.detail(camera.position.distanceTo(controls.target) < 1000); feeds(); stage.draw(dt); label();
+  if (!shown) return; steer(dt); fleet.detail(camera.position.distanceTo(controls.target) < 1000); feeds(); stage.draw(dt); label(); if (took < 0.5) stage.pace(took);       // longer than that and the page was just out of sight
 }
-addEventListener('resize', () => { stage.resize(); if (view === 'overview' && !glide) home(); });
+addEventListener('resize', () => { stage.resize(); panels = null; if (view === 'overview' && !glide) home(); });
 export const app = { player, stage, fleet, machine, look, restart, whole };
 restart(); requestAnimationFrame(frame);
