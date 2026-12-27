@@ -3,12 +3,13 @@
 
 import * as THREE from 'three';
 import { CONFIG, BIN_ORDER } from './config.js';
-import { ARM, BUCKET, BINS, CAM, TRAY } from './layout.js';
+import { BUCKET, BINS, CAM, RAMP, TRAY, PIVOT } from './layout.js';
 import { buildScene } from './scene.js';
-import { buildMachine, machineMaterials, BIN_COLOUR } from './machine.js';
-import { buildArm } from './arm.js';
+import { loadMachine, setJoint, BIN_COLOUR } from './machine.js';
+import { tipOf, FORWARD_DEG } from './arm.js';
 import { World } from './world.js';
 import { Cycle } from './cycle.js';
+
 
 const D2R = Math.PI / 180;
 const $ = (id) => document.getElementById(id);
@@ -16,12 +17,8 @@ const $ = (id) => document.getElementById(id);
 const canvas = $('view');
 const view = buildScene(canvas);
 
-const M = machineMaterials();
-const machine = buildMachine(M);
+const machine = await loadMachine();
 view.scene.add(machine.root);
-
-const arm = buildArm();
-view.scene.add(arm.root);
 
 const world = new World(7);
 view.scene.add(world.group);
@@ -47,7 +44,7 @@ for (const label of BIN_ORDER) {
 function newRun() {
   if (cycle) cycle.cancel();
   world.reset();
-  cycle = new Cycle(world, arm, machine, onEvent);
+  cycle = new Cycle(world, machine, onEvent);
   cycle.running = false;
   for (const label of BIN_ORDER) {
     rows[label].querySelector('.ct').textContent = '0';
@@ -142,12 +139,12 @@ function placeLabels() {
   return !hide;
 }
 
-// --- draw the parts of the machine the cycle moves ------------------------------
+// --- drive the parts of the machine the cycle moves ------------------------------
 function draw() {
-  machine.rampYaw.rotation.z = (cycle.rampDeg + BINS[0].deg) * D2R;
-  machine.rampTilt.rotation.y = cycle.rampTilt * D2R;
-  machine.trayShake.rotation.set(0, cycle.shakeAngle * D2R, TRAY.yaw * D2R, 'ZYX');
-  machine.bucketPivot.rotation.set(cycle.bucketDeg * D2R, 0, BUCKET.yaw * D2R, 'ZYX');
+  setJoint(machine.rampYaw, cycle.rampDeg * D2R);
+  setJoint(machine.rampTilt, cycle.rampTilt * D2R);
+  setJoint(machine.trayShake, cycle.shakeAngle * D2R);
+  setJoint(machine.bucketTip, cycle.bucketDeg * D2R);
 }
 
 // --- loop -------------------------------------------------------------------------
@@ -170,7 +167,7 @@ function frame(now) {
   } else {
     // keep the pieces drawn where they are, so a paused frame still renders
     cycle.world.draw({
-      rampDeg: cycle.rampDeg + BINS[0].deg,
+      rampDeg: cycle.rampDeg + RAMP.pointsAt,
       rampTilt: cycle.rampTilt,
       shakeAngle: cycle.shakeAngle,
       bucketDeg: cycle.bucketDeg,
@@ -182,12 +179,13 @@ function frame(now) {
 }
 
 function gripperFrame() {
-  const t = arm.tip();
-  return { x: t.x, y: t.y, z: t.z, yaw: (cycle.pose.shoulder_pan + ARM.yaw) * D2R, pitch: 0 };
+  const t = tipOf(machine);
+  return { x: t.x, y: t.y, z: t.z,
+           yaw: (cycle.pose.shoulder_pan + FORWARD_DEG) * D2R, pitch: 0 };
 }
 
 newRun();
 requestAnimationFrame(frame);
 
 // a nudge for anyone poking at it from the console
-window.autosort = { cycle: () => cycle, world, arm, machine, view, CONFIG };
+window.autosort = { cycle: () => cycle, world, machine, view, CONFIG };

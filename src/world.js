@@ -21,7 +21,7 @@ import { CONFIG, ROW_WEIGHT } from './config.js';
 import { CATALOG, match } from './catalog.js';
 import { buildPart, materials } from './geometry.js';
 import {
-  TRAY, RAMP, BIN, BUCKET, binAt, binPos, trayPoint, TRAY_LONG, TRAY_ACROSS,
+  TRAY, RAMP, BIN, BUCKET, PIVOT, binAt, binPos, trayPoint, TRAY_LONG, TRAY_ACROSS,
 } from './layout.js';
 
 const G = 9810;                 // mm/s^2
@@ -125,8 +125,11 @@ export class World {
   // Heap the untouched pieces inside the hopper, so the machine starts loaded
   // rather than empty. Positions are in the bucket's own frame; draw() carries
   // them through whatever angle the bucket is tipped to.
+  // Heap the untouched pieces inside the hopper. Offsets are kept relative to
+  // the trunnion, so tipping is one rotation about it and the pieces ride round
+  // with the walls instead of falling through the table.
   fillBucket() {
-    const cols = 6, rows = 4;
+    const cols = 6, rows = 5;
     const h = new Float32Array(cols * rows);
     let i = 0;
     for (const p of this.pieces) {
@@ -134,11 +137,13 @@ export class World {
       i += 1;
       const cell = cy * cols + cx;
       // a piece has to fit between the walls, which matters for an 84 tooth gear
-      const lx = Math.max(0, BUCKET.l / 2 - 6 - p.r);
-      const ly = Math.max(0, BUCKET.w / 2 - 6 - p.r);
-      p.bx = clamp(((cx + 0.5) / cols - 0.5) * BUCKET.l + rand(this.rng, -7, 7), -lx, lx);
-      p.by = clamp(((cy + 0.5) / rows - 0.5) * BUCKET.w + rand(this.rng, -7, 7), -ly, ly);
-      p.bz = h[cell] + p.restZ + 3;
+      const lx = Math.max(0, BUCKET.inner.w / 2 - p.r);
+      const ly = Math.max(0, BUCKET.inner.l / 2 - p.r);
+      const ox = clamp(((cx + 0.5) / cols - 0.5) * BUCKET.inner.w + rand(this.rng, -7, 7), -lx, lx);
+      const oy = clamp(((cy + 0.5) / rows - 0.5) * BUCKET.inner.l + rand(this.rng, -7, 7), -ly, ly);
+      p.bx = BUCKET.x + ox - BUCKET.pivot.x;
+      p.by = BUCKET.y + oy - BUCKET.pivot.y;
+      p.bz = BUCKET.floorZ + h[cell] + p.restZ - BUCKET.pivot.z;
       p.byaw = this.rng() * Math.PI * 2;
       p.bpitch = this.rng() < 0.25 ? rand(this.rng, -0.4, 0.4) : 0;
       h[cell] += p.restZ * 1.9;
@@ -168,12 +173,12 @@ export class World {
     for (let i = 0; i < n; i += 1) {
       const p = waiting[i];
       p.state = 'falling';
-      const lip = trayPoint(rand(this.rng, -90, 90), TRAY.w / 2 - 14);
+      const lip = trayPoint(rand(this.rng, -60, 60), TRAY.w / 2 - 18);
       p.x = lip.x + rand(this.rng, -8, 8);
       p.y = lip.y + rand(this.rng, -8, 8);
-      p.z = BUCKET.pivotZ - 20 + rand(this.rng, 0, 30);
-      p.vx = -TRAY_ACROSS.x * rand(this.rng, 40, 130);
-      p.vy = -TRAY_ACROSS.y * rand(this.rng, 40, 130);
+      p.z = BUCKET.pivot.z + rand(this.rng, -30, 10);
+      p.vx = -rand(this.rng, 60, 150);        // thrown toward the tray, -X
+      p.vy = rand(this.rng, -40, 40);
       p.vz = rand(this.rng, -60, 20);
       p.pitch = rand(this.rng, 0, 6); p.roll = rand(this.rng, 0, 6);
       p.spin = rand(this.rng, -14, 14);
@@ -322,7 +327,8 @@ export class World {
           p.sr += p.sv * dt;
           if (p.sr >= RAMP.rOut) {
             const a2 = rampDeg * D2R;
-            p.x = Math.cos(a2) * RAMP.rOut; p.y = Math.sin(a2) * RAMP.rOut;
+            p.x = PIVOT.x + Math.cos(a2) * RAMP.rOut;
+            p.y = PIVOT.y + Math.sin(a2) * RAMP.rOut;
             p.z = RAMP.height - Math.sin(th) * (RAMP.rOut - RAMP.rIn);
             p.vx = Math.cos(a2) * p.sv * Math.cos(th);
             p.vy = Math.sin(a2) * p.sv * Math.cos(th);
@@ -420,14 +426,13 @@ export class World {
     for (const p of this.pieces) {
       switch (p.state) {
         case 'bucket': {
-          // riding inside the hopper, through whatever angle it is tipped to
+          // riding inside the hopper, through whatever angle it is tipped to.
+          // The trunnion lies along Y, so this turns in the x-z plane.
           const t = (ctx.bucketDeg || 0) * D2R;
-          const ya = BUCKET.yaw * D2R;
-          const y1 = p.by * Math.cos(t) - p.bz * Math.sin(t);
-          const z1 = p.by * Math.sin(t) + p.bz * Math.cos(t) - BUCKET.h;
-          const x = BUCKET.x + p.bx * Math.cos(ya) - y1 * Math.sin(ya);
-          const y = BUCKET.y + p.bx * Math.sin(ya) + y1 * Math.cos(ya);
-          this.place(p, x, y, BUCKET.pivotZ + z1, p.byaw + ya, p.bpitch, t);
+          const c = Math.cos(t), si = Math.sin(t);
+          const x = BUCKET.pivot.x + p.bx * c + p.bz * si;
+          const z = BUCKET.pivot.z - p.bx * si + p.bz * c;
+          this.place(p, x, BUCKET.pivot.y + p.by, z, p.byaw, p.bpitch, -t);
           break;
         }
 
@@ -447,8 +452,8 @@ export class World {
 
         case 'ramp':
         case 'sliding': {
-          const r = p.sr ?? RAMP.rIn + 14;
-          const x = Math.cos(ra) * r, y = Math.sin(ra) * r;
+          const r = p.sr ?? RAMP.loadRadius;
+          const x = PIVOT.x + Math.cos(ra) * r, y = PIVOT.y + Math.sin(ra) * r;
           const z = RAMP.height + p.restZ - Math.sin(th) * (r - RAMP.rIn);
           this.place(p, x, y, z, ra + Math.PI / 2, 0, -th);
           break;
