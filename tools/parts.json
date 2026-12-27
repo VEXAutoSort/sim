@@ -8,17 +8,47 @@
       ],
       "note": "1553 x 1149 x 46 slab, top face at z = -106.7"
     },
-    "bins": {
+    "bin_0": {
       "solids": [
-        1,
-        2,
-        3,
-        4,
-        32,
-        37,
+        1
+      ],
+      "note": "bin 0 in ring order; gets the colour of whatever label is assigned to it"
+    },
+    "bin_1": {
+      "solids": [
+        2
+      ],
+      "note": "bin 1 in ring order; gets the colour of whatever label is assigned to it"
+    },
+    "bin_2": {
+      "solids": [
+        3
+      ],
+      "note": "bin 2 in ring order; gets the colour of whatever label is assigned to it"
+    },
+    "bin_3": {
+      "solids": [
+        4
+      ],
+      "note": "bin 3 in ring order; gets the colour of whatever label is assigned to it"
+    },
+    "bin_4": {
+      "solids": [
+        32
+      ],
+      "note": "bin 4 in ring order; gets the colour of whatever label is assigned to it"
+    },
+    "bin_5": {
+      "solids": [
+        37
+      ],
+      "note": "bin 5 in ring order; gets the colour of whatever label is assigned to it"
+    },
+    "bin_6": {
+      "solids": [
         39
       ],
-      "note": "seven, fanned round the hub, each ~185 x 185 x 55, floors at z = -102"
+      "note": "bin 6 in ring order; gets the colour of whatever label is assigned to it"
     },
     "hub_fixed": {
       "solids": [

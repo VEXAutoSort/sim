@@ -13,8 +13,8 @@
 // the same shape as the Future the Python uses.
 
 import { CONFIG } from './config.js';
-import { POSES, blend, solveIK } from './arm.js';
-import { ARM, BINS, RAMP, RAMP_LOAD, TRAY, binAt } from './layout.js';
+import { POSES, blend, solveIK, applyPose, tipOf, FORWARD_DEG } from './arm.js';
+import { BINS, RAMP, RAMP_LOAD, TRAY, binAt } from './layout.js';
 
 const CANCELLED = Symbol('cancelled');
 
@@ -28,8 +28,8 @@ export class Report {
 }
 
 export class Cycle {
-  constructor(world, arm, machine, onEvent) {
-    this.world = world; this.arm = arm; this.machine = machine;
+  constructor(world, machine, onEvent) {
+    this.world = world; this.machine = machine;
     this.onEvent = onEvent || (() => {});
     this.now = 0;
     this.timers = [];
@@ -39,7 +39,7 @@ export class Cycle {
 
     this.pose = { ...POSES.home };
     this.anim = null;
-    this.rampDeg = binAt('unknown').rampDeg;     // parks on reject, as SimRamp does
+    this.rampDeg = RAMP.loadDeg;        // parked facing the arm, ready to be loaded
     this.rampTarget = this.rampDeg;
     this.rampTilt = 0;
     this.tiltTarget = 0;
@@ -53,7 +53,7 @@ export class Cycle {
     this.onRamp = [];
     this.status = 'idle';
     this.lastRead = null;
-    this.arm.apply(this.pose);
+    applyPose(this.machine, this.pose);
   }
 
   // --- clock ------------------------------------------------------------------
@@ -90,12 +90,10 @@ export class Cycle {
     return this.moveTo({ gripper: value }, CONFIG.arm.gripS);
   }
 
-  // Joint angles that put the gripper at a point in world millimetres.
+  // Joint angles that put the gripper at a point in machine millimetres.
   poseFor(x, y, z, extra = {}) {
-    const l = this.arm.toLocal(x, y, z);
-    const s = solveIK(l.x, l.y, l.z);
-    if (!s) return null;
-    return { ...s, ...extra };
+    const s = solveIK(x, y, z);
+    return s ? { ...s, ...extra } : null;
   }
 
   // --- the run ------------------------------------------------------------------
@@ -162,9 +160,11 @@ export class Cycle {
         }
         failures = 0;
 
-        // 4. The ramp has to be clear before the arm can let go onto it.
+        // 4. The ramp has to be clear, and swung round to face the arm,
+        //    before the arm can let go onto it.
         await settle(pending); pending = null;
         this.status = 'placing';
+        await this.toRamp(RAMP.loadDeg);
         await this.place();
 
         // 5. Classify and dispense while the arm goes back for the next piece.
@@ -199,7 +199,7 @@ export class Cycle {
   async pick(grasp) {
     const ik = CONFIG.arm.ik;
     const hover = this.poseFor(grasp.x, grasp.y, TRAY.deckZ + ik.approachClearance);
-    const down = this.poseFor(grasp.x, grasp.y, TRAY.deckZ + ik.surfaceZ);
+    const down = this.poseFor(grasp.x, grasp.y, TRAY.deckZ + 6);
     if (!hover || !down) return false;         // out of reach
 
     await this.grip(70);
@@ -228,10 +228,18 @@ export class Cycle {
     for (let i = 0; i < this.onRamp.length; i += 1) {
       const p = this.onRamp[i];
       p.state = 'ramp';
-      p.sr = RAMP.rIn + 16 + i * 9;
+      p.sr = RAMP.loadRadius + i * 9;
       p.sv = 0;
     }
     await this.moveTo({ ...POSES.trayHover, gripper: 70 }, CONFIG.arm.moveS);
+  }
+
+  // Swing the chute to an angle and wait out the travel.
+  async toRamp(deg) {
+    const delta = Math.abs(deg - this.rampDeg);
+    this.rampTarget = deg;
+    await this.wait(delta / CONFIG.ramp.degPerS);
+    this.rampDeg = deg;
   }
 
   // Measure what is on the ramp, turn to its bin, and tip it in.
@@ -245,10 +253,7 @@ export class Cycle {
     this.onEvent('read', this.lastRead);
 
     const bin = binAt(read.label);
-    const delta = Math.abs(bin.rampDeg - this.rampDeg);
-    this.rampTarget = bin.rampDeg;
-    await this.wait(delta / CONFIG.ramp.degPerS);
-
+    await this.toRamp(bin.rampDeg);
     for (const p of group) p.binLabel = read.label;
 
     // lower, let it slide, raise
@@ -258,6 +263,7 @@ export class Cycle {
     await this.wait(CONFIG.ramp.dwellS);
     this.tiltTarget = 0;
     await this.wait(CONFIG.ramp.raiseS);
+    await this.toRamp(RAMP.loadDeg);      // back round for the next piece
     return { label: read.label, read, group };
   }
 
@@ -271,7 +277,7 @@ export class Cycle {
       this.pose = blend(this.anim.from, this.anim.to, this.anim.t);
       if (this.anim.t >= 1) this.anim = null;
     }
-    this.arm.apply(this.pose);
+    applyPose(this.machine, this.pose);
 
     const step = CONFIG.ramp.degPerS * dt;
     this.rampDeg += clamp(this.rampTarget - this.rampDeg, -step, step);
@@ -288,16 +294,16 @@ export class Cycle {
     }
 
     // where the gripper is, for whatever it is carrying
-    const tip = this.arm.tip();
+    const tip = tipOf(this.machine);
     const ctx = {
       shaking: this.shaking,
       shakeAngle: this.shakeAngle,
-      rampDeg: this.rampDeg + BINS[0].deg,   // commanded angle -> world azimuth
+      rampDeg: this.rampDeg + RAMP.pointsAt,   // commanded angle -> world azimuth
       rampTilt: this.rampTilt,
       bucketDeg: this.bucketDeg,
       gripper: {
         x: tip.x, y: tip.y, z: tip.z,
-        yaw: (this.pose.shoulder_pan + ARM.yaw) * (Math.PI / 180),
+        yaw: (this.pose.shoulder_pan + FORWARD_DEG) * (Math.PI / 180),
         pitch: 0,
       },
     };

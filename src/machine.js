@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RIG } from './rig.js';
+import { BIN_ORDER } from './config.js';
 
 // Takes either [x, y, z] or a Vector3. Without the second case a Vector3 falls
 // through to Vector3's own defaults and silently becomes the origin, which
@@ -17,9 +18,13 @@ const V = (a) => (a && a.isVector3 ? a.clone() : new THREE.Vector3(a[0], a[1], a
 
 // Finish per group, so the machine reads as the thing it is rather than one
 // grey lump: printed parts matte, brackets and posts aluminium, servos dark.
+export const BIN_COLOUR = {
+  gear: 0x6f8f6a, standoff: 0x8c8f99, screw: 0x72829f, nut: 0xa38a69,
+  spacer: 0x97809a, collar: 0x6e8c98, unknown: 0xc0574a,
+};
+
 const FINISH = {
-  table:          { c: 0x3a3c40, m: 0.10, r: 0.88 },
-  bins:           { c: 0xd4d1ca, m: 0.03, r: 0.62 },
+  table:          { c: 0x2e3034, m: 0.08, r: 0.9 },
   hub_fixed:      { c: 0xc2c5c9, m: 0.72, r: 0.42 },
   ramp:           { c: 0xdcd9d2, m: 0.04, r: 0.56 },
   arm_base:       { c: 0x33363b, m: 0.22, r: 0.52 },
@@ -39,6 +44,14 @@ const FINISH = {
 };
 
 function material(name) {
+  // A bin is tinted toward the label it holds -- enough to tell them apart
+  // across the table, not so much that the machine turns into a colour chart.
+  const bin = name.match(/^bin_(\d)$/);
+  if (bin) {
+    const c = new THREE.Color(BIN_COLOUR[BIN_ORDER[+bin[1]]] ?? 0xd4d1ca);
+    c.lerp(new THREE.Color(0xd9d6cf), 0.62);
+    return new THREE.MeshStandardMaterial({ color: c, metalness: 0.03, roughness: 0.6 });
+  }
   const f = FINISH[name] || { c: 0xb8b8ba, m: 0.3, r: 0.55 };
   return new THREE.MeshStandardMaterial({ color: f.c, metalness: f.m, roughness: f.r });
 }

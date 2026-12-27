@@ -10,7 +10,7 @@ export function buildScene(canvas) {
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMappingExposure = 0.98;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -21,42 +21,43 @@ export function buildScene(canvas) {
   scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 
   const key = new THREE.DirectionalLight(0xffffff, 2.1);
-  key.position.set(420, -560, 900);
+  key.position.set(700, -900, 1400);
   key.castShadow = true;
   key.shadow.mapSize.set(2048, 2048);
-  const d = 560;
-  Object.assign(key.shadow.camera, { left: -d, right: d, top: d, bottom: -d, near: 200, far: 2000 });
+  const d = 760;
+  Object.assign(key.shadow.camera, { left: -d, right: d, top: d, bottom: -d, near: 200, far: 3200 });
   key.shadow.bias = -0.0012;
   key.shadow.normalBias = 0.6;
   scene.add(key);
 
-  const fill = new THREE.DirectionalLight(0xc9d6e8, 0.55);
+  const fill = new THREE.DirectionalLight(0xc9d6e8, 0.42);
   fill.position.set(-520, 360, 520);
   scene.add(fill);
-  scene.add(new THREE.HemisphereLight(0xdfe6f0, 0x15171a, 0.5));
+  scene.add(new THREE.HemisphereLight(0xdfe6f0, 0x15171a, 0.38));
 
   // --- studio camera ---
-  const camera = new THREE.PerspectiveCamera(30, 1, 5, 7000);
+  const camera = new THREE.PerspectiveCamera(31, 1, 5, 9000);
   camera.up.set(0, 0, 1);
-  camera.position.set(560, -980, 760);
+  // High enough to see into the bins and the tray, close enough that a 6 mm
+  // screw is not one pixel. The table runs well past this on every side.
+  camera.position.set(960, -780, 760);
 
   const controls = new OrbitControls(camera, canvas);
-  controls.target.set(90, 10, 60);
+  controls.target.set(190, 110, 70);
   controls.enableDamping = true;
   controls.dampingFactor = 0.07;
-  controls.minDistance = 300;
-  controls.maxDistance = 2600;
+  controls.minDistance = 350;
+  controls.maxDistance = 3400;
   controls.maxPolarAngle = Math.PI * 0.49;
   controls.update();
 
-  // --- the two Arducams, as cameras ---
-  const cov = coverage();
-  const vfov = 2 * Math.atan((cov.l / 2) / CAM.height) * (180 / Math.PI);
+  // --- the two Arducams, each through its own lens at its own height ---
   const insets = {};
   for (const [name, spec] of Object.entries(CAMS)) {
-    const c = new THREE.PerspectiveCamera(vfov, CAM.pxW / CAM.pxH, 10, 1200);
+    const c = new THREE.PerspectiveCamera(
+      coverage(name).vfovDeg, CAM.pxW / CAM.pxH, 10, 2000);
     c.up.set(0, 0, 1);
-    c.position.set(spec.head.x, spec.head.y, spec.head.z - 18);
+    c.position.set(spec.at.x, spec.at.y, spec.at.z - 20);
     c.lookAt(spec.look.x, spec.look.y, spec.look.z);
     insets[name] = c;
   }
@@ -93,5 +94,5 @@ export function buildScene(canvas) {
     renderer.setScissorTest(false);
   }
 
-  return { renderer, scene, camera, controls, insets, render, inset: { vfov } };
+  return { renderer, scene, camera, controls, insets, render };
 }

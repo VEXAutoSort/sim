@@ -44,7 +44,10 @@ export const RIG = {
   },
 
   bucket: {
-    tip: { at: [574.7, 48.5, 190.7], axis: [1, 0, 0] },
+    // The trunnion runs along Y, so the hopper tips toward -X and pours onto
+    // the tray. Fitting it with an X seed scores worse and would pour it
+    // sideways into nothing.
+    tip: { at: [625.4, 47.5, 122.9], axis: [0, 1, 0] },
     groups: ['bucket'],
   },
 
@@ -55,8 +58,9 @@ export const RIG = {
   },
 
   // everything that never moves
-  static: ['table', 'bins', 'hub_fixed', 'arm_base', 'tray_stand', 'bucket_mount',
-           'cam_ramp_post', 'cam_ramp_head', 'cam_tray_post', 'cam_tray_head'],
+  static: ['table', 'hub_fixed', 'arm_base', 'tray_stand', 'bucket_mount',
+           'cam_ramp_post', 'cam_ramp_head', 'cam_tray_post', 'cam_tray_head',
+           'bin_0', 'bin_1', 'bin_2', 'bin_3', 'bin_4', 'bin_5', 'bin_6'],
 };
 
 export const PLANAR_AXIS = PLANAR;
