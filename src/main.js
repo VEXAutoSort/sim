@@ -48,8 +48,8 @@ function look(v) {
   if (v === view) return; view = v; const o = v === 'overview' ? whole() : { target: focus.clone(), position: focus.clone().addScaledVector(NEAR, closeUp()) };
   glide = { t: 0, from: { target: controls.target.clone(), away: camera.position.clone().sub(controls.target) }, to: { target: o.target, away: o.position.clone().sub(o.target) } }; controls.enabled = false;
 }
-// the part to watch: on the ramp first, then a moment in its bin, then whatever the arm is after
-const watched = () => (player.onRamp >= 0 ? player.onRamp : landed && player.time - landed.t < 1.4 ? landed.id : player.active);
+// the part to watch: on the ramp until it is in its bin, and a moment there, then whatever the arm is after
+const watched = () => (landed && player.time - landed.t < 0.35 ? landed.id : player.onRamp >= 0 && player.onRamp !== landed?.id ? player.onRamp : player.active);
 function steer(dt) {
   const id = watched(), lag = 0.24; if (id >= 0) { player.ahead(id, lag * player.rate, xyz); aim.set(xyz[0], xyz[1], xyz[2]); } else if (player.phase !== 'finished') aim.set(480, 50, 95);
   focus.lerp(aim, 1 - Math.exp(-dt / lag));

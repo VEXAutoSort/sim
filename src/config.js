@@ -1,10 +1,10 @@
 // The numbers the machine runs on. Timings and angles are the ones in
-// autosort/config.yaml; anything with no counterpart there says why.
-// Millimetres, degrees, seconds.
+// autosort/config.yaml, except that the arm and the ramp are quicker here;
+// anything with no counterpart there says why. Millimetres, degrees, seconds.
 
 export const CONFIG = {
   pieces: 225,                 // what the hopper is loaded with
-  overlap: true,               // the arm fetches the next piece while the ramp sorts this one
+  overlap: true,               // the arm goes straight for the next piece while the ramp sorts this one
 
   bucket: {
     dose: [10, 20],            // pieces per opening
@@ -28,12 +28,12 @@ export const CONFIG = {
     nudge: { strength: 1.35, more: 0.05, gather: 0.6, pull: 35, to: [450, 42] },
   },
   arm: {
-    moveS: 2.8, gripS: 1.0,    // a pick is grip + 3 moves + grip = 10.4 s, a place 2 moves + grip = 6.6 s
+    moveS: 1.4, dipS: 1.0, gripS: 0.5,    // there, down, close, up, back and let go: 5.8 s a part
     clearance: 60,             // hover this far back along the approach
     maxGrasp: 44,              // widest part the jaw is asked to straddle
   },
   classifier: { settleS: 0.4 },
-  ramp: { degPerS: 120, loweredDeg: 35, lowerS: 0.6, dwellS: 0.4, raiseS: 0.6 },
+  ramp: { degPerS: 240, easeS: 0.175, loweredDeg: 35, lowerS: 0.3, dwellS: 0.4, raiseS: 0.3 },
 };
 
 // Ring order, starting furthest round. Generic for now: one bin per kind of part,
@@ -50,4 +50,4 @@ export const BINS = [
 // right bin, 10 to 20 out at every opening, nothing dropped or left behind, no joint past its
 // stop, and the arm never touching the machine. Change anything a run depends on and they all
 // need running again.
-export const RUNS = [1, 2, 5, 7, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20];
+export const RUNS = [1, 2, 5, 7, 9, 11, 12, 13, 14, 15, 16, 17, 18, 20, 22, 23];

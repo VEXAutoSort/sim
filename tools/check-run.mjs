@@ -14,7 +14,7 @@ const log = []; const c = new Cycle(R, { seed, bucket: ((seed - 1) % 3) + 1, sta
 const w = c.world, t0 = performance.now(), bad = new Map(); const flag = (k, m) => { const e = bad.get(k) || { n: 0, first: m }; e.n += 1; bad.set(k, e); };
 const LINK = { finger: 'gripper', palm: 'gripper', jaw: 'jaw', knuckle: 'jaw', wrist: 'wrist', fore: 'fore', upper: 'upper', shoulder: 'shoulder' }, grazes = new Map();
 const touched = (who, d, what) => { const k = `${who}, ${c.phase}`, g = grazes.get(k) || { n: 0, d: 0 }; g.n += 1; if (d > g.d) { g.d = d; g.at = `${what} at ${c.time.toFixed(1)}s`; } grazes.set(k, g); };
-let was = null, calmAt = 0, restAt = 0, restless = 0, inHopper = null, brushed = 0; const jams = new Map(); const RATE = { door: 260, turn: 135, tip: 130 }; let prev = null, prevPos = new Map(), slowest = 0, peak = 0, jump = 0, jointMax = { pan: 0, t1: 0, t2: 0, phi: 0, roll: 0 };
+let was = null, calmAt = 0, restAt = 0, restless = 0, inHopper = null, brushed = 0; const jams = new Map(); const RATE = { door: 260, turn: 270, tip: 260 }; let prev = null, prevPos = new Map(), slowest = 0, peak = 0, jump = 0, jointMax = { pan: 0, t1: 0, t2: 0, phi: 0, roll: 0 };
 while (!c.done && c.time < limit) {
   const s0 = performance.now(); c.step(); const ms = performance.now() - s0; slowest = Math.max(slowest, ms);
   { const now = { door: c.door, turn: c.turn / DEG, tip: c.tip / DEG }; if (was) for (const k in now) if (Math.abs(now[k] - was[k]) / DT > RATE[k]) flag(`the ${k} jerked`, `${c.time.toFixed(2)}s ${c.phase} ${(Math.abs(now[k] - was[k]) / DT).toFixed(0)} deg/s`); was = now; }

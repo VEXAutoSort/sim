@@ -56,8 +56,8 @@ export class Stage {
   }
 
   // Camera position that shows the whole machine as large as it will go without running
-  // behind anything on the page: above `foot`, and clear of the title in one top corner and
-  // the `cards` in the other. `boxes` is given a way to turn a point on the bench into
+  // behind anything on the page: above `foot`, and clear of the title at the top and the
+  // `cards` in the corner. `boxes` is given a way to turn a point on the bench into
   // pixels, and returns what has to show besides the machine.
   overview({ boxes = () => [], title, cards, foot = this.h, from = this.w / this.h < 0.85 ? ALONG : ACROSS }) {
     const c = this.camera, f = from.clone().negate(), right = V(0, 0, 0).crossVectors(f, V(0, 0, 1)).normalize(), up = V(0, 0, 0).crossVectors(right, f), mm = Math.tan((c.fov * Math.PI) / 360) * 2 / this.h, E = 14; let best = null;

@@ -2,7 +2,7 @@
 
 A physics simulation of [AutoSort](https://github.com/VEXAutoSort/autosort), our tabletop machine for sorting VEX hardware. It runs in the browser at https://vexautosort.github.io/sim/
 
-The bucket starts with 225 mixed parts. It opens and drops 10 to 20 of them onto the tray, the tray shakes them apart, and the arm carries them one at a time to the ramp. The ramp turns to the right bin and tips the part in. When the tray is nearly empty the bucket opens again. At normal speed a full bucket takes a little over an hour, so there are 2x, 4x and 8x settings.
+The bucket starts with 225 mixed parts. It opens and drops 10 to 20 of them onto the tray, the tray shakes them apart, and the arm carries them one at a time to the ramp. While the ramp turns to the right bin and tips the part in, the arm is already fetching the next one. When the tray is nearly empty the bucket opens again. At normal speed a full bucket takes about 25 minutes, so there are 2x, 4x and 8x settings.
 
 Drag to look around, scroll to zoom, space to pause. Follow keeps the camera on the part being sorted. Where something covers that part, it shows through in yellow.
 
@@ -14,9 +14,9 @@ The parts are rigid bodies in [Rapier](https://rapier.rs), stepped 240 times a s
 
 The arm is an SO-101 with its real link lengths and joint limits. Before each pick it checks that the open fingers fit around the part without touching the tray wall, the bucket or another part, and that the arm and the part can get all the way up again without catching on anything. If nothing on the tray can be reached, the tray gives a short shake and it looks again.
 
-The order of operations, timings and angles follow `cycle.py` and `config.yaml` in the machine's own repo.
+The order of operations and the angles follow `cycle.py` and `config.yaml` in the machine's own repo, and so do the timings of the bucket and the tray. The arm and the ramp are set to move at least twice as fast as they do there.
 
-Runs are repeatable. The page picks from a list in `src/config.js`, and every run on it has been checked from the first part to the last with `tools/check-run.mjs`. Runs that failed a check were left off. In one, the heap gave way and a single opening let out 25 parts. In another, two parts in the bucket ended up overlapping.
+Runs are repeatable. The page picks from a list in `src/config.js`, and every run on it has been checked from the first part to the last with `tools/check-run.mjs`. Runs that fail a check are left off. In testing the heap has given way now and then, and let out more than 20 parts at once.
 
 ## What is simplified
 

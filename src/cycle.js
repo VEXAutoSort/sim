@@ -1,17 +1,19 @@
 // What the machine does, in the order autosort/cycle.py does it.
 //
-//     arm    |--pick--||place|--pick--||place|--pick--|
-//     ramp             |---dispatch---||---dispatch---|
+//     arm    |--pick--|place|--pick--|place|--pick--|
+//     ramp                  |-dispatch-|   |-dispatch-|
 //
-// The arm and the ramp are two programs running side by side. The arm waits in one
-// place only: it may not let go until the platform is empty and still. Both are
+// The arm and the ramp are two programs running side by side. As soon as the arm has let
+// go it heads straight for the next part, and the ramp starts once it is out of the way.
+// The arm waits in one place only: it may not let go until the platform is empty and still.
+// Both are
 // written as generators that are resumed once per physics step, so nothing here
 // depends on how fast the page is drawing.
 import M from './machine-data.js';
 import { CONFIG, BINS } from './config.js';
 import { World, DT, HOPPER, TRAY, chuteTurn } from './world.js';
-import { plan, replan, planPlace, along, lineLength, wayUp, liftFor, onto, off, RELEASE, onTray, openFor } from './planner.js';
-import { curve, links } from './arm.js';
+import { plan, replan, planPlace, along, lineLength, wayUp, liftFor, onto, off, over, leave, RELEASE, onTray, openFor } from './planner.js';
+import { curve, links, TOOL } from './arm.js';
 import { PI, DEG, sin, cos, ease, clamp, hypot } from './detmath.js';
 
 const steps = (s) => Math.max(1, Math.round(s / DT));
@@ -60,11 +62,11 @@ export class Cycle {
 
   // --- the arm's program ------------------------------------------------------------
   * runArm() {
-    yield* wait(0.4); yield* this.move([IDLE], 1.6);
-    let failures = 0, dry = 0;                            // grabs in a row that came to nothing, and doses
+    yield* wait(0.4); yield* this.move([IDLE], 0.8);
+    let failures = 0, dry = 0, g = null;                  // grabs in a row that came to nothing, and doses; and what it is going for
     for (;;) {
-      const w = this.world, left = onTray(w).length, more = dry < 4 && w.pieces.some((p) => p.state === 'hopper'); let g = null;
-      if (left) { this.phase = 'picking'; this.landed(); g = plan(w, this.pose, { patience: failures }); }
+      const w = this.world, left = onTray(w).length, more = dry < 4 && w.pieces.some((p) => p.state === 'hopper');
+      if (left && !g) { this.phase = 'picking'; this.landed(); g = plan(w, [this.pose], { patience: failures }); }
       if (!g && (!left || (more && left <= CONFIG.tray.leave))) {
         while (this.rampBusy) yield;
         if (!more) break;
@@ -75,20 +77,19 @@ export class Cycle {
         // if nudging does not free anything, shake the whole tray up as after a dose
         if (failures % 8 === 0) yield* this.spread(); else yield* this.nudge(failures); continue;
       }
-      if (!(yield* this.pick(g))) { failures += 1; this.stats.missed += 1; yield* this.move([{ ...IDLE, open: this.pose.open }], 1.6); if (failures > 1) yield* this.nudge(failures); continue; }   // out of the camera's way first
+      const p = g.piece; if (!(yield* this.pick(g))) { g = null; failures += 1; this.stats.missed += 1; yield* this.move([{ ...IDLE, open: this.pose.open }], 0.8); if (failures > 1) yield* this.nudge(failures); continue; }   // out of the camera's way first
       failures = 0;
-      yield* this.place(g.piece);
-      this.ramp = this.dispatch(g.piece); this.rampBusy = true;
+      g = yield* this.place(p);
       if (!CONFIG.overlap) while (this.rampBusy) yield;
     }
     while (this.rampBusy) yield;
-    this.phase = 'finished'; yield* this.aim(chuteTurn(3)); yield* this.move([HOME], 2.4); this.say('done');       // the chute may be pointing at where the arm parks
+    this.phase = 'finished'; yield* this.aim(chuteTurn(3)); yield* this.move([HOME], 1.2); this.say('done');       // the chute may be pointing at where the arm parks
   }
 
   // one smooth motion through the given poses, finishing at rest a little before its time is up
   * move(knots, seconds) { yield* this.run(curve([{ ...this.pose }, ...knots]), seconds); }
   * run(path, seconds, settle = 0.12) {
-    const n = steps(seconds - settle); for (let i = 1; i <= n; i += 1) { this.pose = path(ease(i / n)); yield; }
+    const n = steps(seconds - settle); for (let i = 1; i <= n; i += 1) { this.pose = path(sweep(i / n)); yield; }
     yield* wait(settle);
   }
   * jaw(to, seconds, stop = () => false) {
@@ -98,27 +99,27 @@ export class Cycle {
   }
 
   * pick(g) {
-    const { world: w } = this, p = g.piece, A = CONFIG.arm; this.active = p; this.say('pick', p);
-    yield* this.jaw(g.open, A.gripS);
-    // the last pose may be anywhere: rise clear of the tray wall, then come over
-    yield* this.move([{ ...g.hover, open: g.open }], A.moveS);
+    const { world: w } = this, p = g.piece, A = CONFIG.arm;
+    if (this.active !== p) yield* this.goTo(g, [{ ...this.pose }]);
     { // look again from up here: if it has shifted since it was chosen, line up afresh
       const c = w.pos(p), d = hypot(c[0] - g.seen[0], c[1] - g.seen[1], c[2] - g.seen[2]);
-      if (d > 0.6) { const n = replan(w, p, this.pose); if (!n) { this.active = null; return false; } g = n; yield* this.jaw(g.open, 0.3); yield* this.move([{ ...g.hover, open: g.open }], Math.max(0.9, turning(this.pose, g.hover) / (85 * DEG))); }
+      if (d > 0.6) { const n = replan(w, p, [this.pose]); if (!n) { this.active = null; return false; } g = n; yield* this.jaw(g.open, 0.15); yield* this.move([{ ...g.hover, open: g.open }], Math.max(0.45, turning(this.pose, g.hover) / (170 * DEG))); }
     }
     const len = lineLength(g.at, g.hover), down = (u) => along(g.at, (1 - ease(u)) * len, g.hover), up = (u) => wayUp(g.at, g.hover, g.lift, u);
-    yield* this.slide(down, A.moveS, 0.35, true);
+    yield* this.slide(down, A.dipS, 0.35, true);
     // Close. The jaw pushes the part against the fixed finger; it is held once both are touching.
     const grip = yield* this.close(p), lift = liftFor(w, { ...g.at, open: this.pose.open }, g.hover, grip ? { type: p.type, ...p.hold } : null); if (lift !== null) g.lift = lift;      // go by how it is really held
-    yield* this.slide(up, A.moveS, 0.65, false);
+    yield* this.slide(up, A.dipS, 0.65, false);
     const both = grip && w.pieces.some((q) => q !== p && q.state === 'tray' && w.pos(q)[2] > TRAY.rim + 15);
     if (both) {                                          // another part has come up with it: put them back and shake them apart
-      yield* this.slide((u) => up(1 - u), A.moveS); w.release(p); p.state = 'tray'; this.trayAsleep = false;
-      yield* this.jaw(g.open, A.gripS); yield* this.slide((u) => down(1 - u), A.moveS);
+      yield* this.slide((u) => up(1 - u), A.dipS); w.release(p); p.state = 'tray'; this.trayAsleep = false;
+      yield* this.jaw(g.open, A.gripS); yield* this.slide((u) => down(1 - u), A.dipS);
     }
     if (!grip || both) { this.active = null; p.slipped = true; return false; }
     return true;
   }
+  // over to a part, opening up on the way
+  * goTo(g, from) { this.active = g.piece; this.say('pick', g.piece); this.phase = 'picking'; yield* this.run(over(from, g.hover), CONFIG.arm.moveS); }
   * close(p) {
     const w = this.world, A = CONFIG.arm, t0 = this.time; let grip = false;
     p.body.wakeUp(); this.trayAsleep = false;
@@ -138,22 +139,28 @@ export class Cycle {
   * place(p) {
     const w = this.world, A = CONFIG.arm; while (this.rampBusy) { this.phase = 'waiting'; yield; }     // the part before is long gone by now; if ever it is not, wait for it here
     this.phase = 'carrying'; const to = planPlace(w, p, this.pose, IDLE), path = onto(this.pose, to), n = steps(A.moveS - 0.1); p.lean = to.lean;
-    for (let i = 1; i <= n; i += 1) { this.pose = path(ease(i / n)); yield; }
+    for (let i = 1; i <= n; i += 1) { this.pose = path(sweep(i / n)); yield; }
     yield* wait(0.1);
     w.fingers(false); w.release(p); p.state = 'ramp'; this.phase = 'placing';
     yield* this.jaw(this.pose.open + RELEASE, A.gripS);
-    this.active = null; this.rampPiece = p;
-    yield* this.run(off(to, this.pose.open, IDLE), A.moveS);
+    this.active = null; this.rampPiece = p; this.ramp = this.dispatch(p); this.rampBusy = true;
+    // From here the arm is out of the tray camera's way, so it can pick out the next part now and
+    // go straight there. With nothing to go for it gets out from under the bucket.
+    this.landed(); const way = leave(to, this.pose.open), next = CONFIG.overlap ? plan(w, way) : null;
+    if (next) yield* this.goTo(next, way); else yield* this.run(off(to, this.pose.open, IDLE), A.moveS);
+    return next;
   }
+  // are the fingers still over the ramp, in its camera's way and in the way of it turning?
+  overRamp() { const { p, R } = links(this.pose).gripper; return hypot(p[0] + R[0] * TOOL, p[1] + R[3] * TOOL) < 120; }
 
   // --- the ramp's program ------------------------------------------------------------
   * aim(b) {
-    const a = this.turn, rate = CONFIG.ramp.degPerS * DEG, T = Math.max(0.05, Math.abs(b - a) / rate + 0.35), n = steps(T);
-    if (Math.abs(b - a) > 1e-9) for (let i = 1; i <= n; i += 1) { this.turn = a + (b - a) * swing(i / n, 0.35 / T); this.world.setRamp(this.turn, 0); yield; }
+    const a = this.turn, E = CONFIG.ramp.easeS, rate = CONFIG.ramp.degPerS * DEG, T = Math.max(0.05, Math.abs(b - a) / rate + E), n = steps(T);
+    if (Math.abs(b - a) > 1e-9) for (let i = 1; i <= n; i += 1) { this.turn = a + (b - a) * swing(i / n, E / T); this.world.setRamp(this.turn, 0); yield; }
     this.turn = b; this.world.setRamp(b, 0);
   }
   * dispatch(p) {
-    const w = this.world, C = CONFIG.ramp; yield* wait(CONFIG.classifier.settleS);
+    const w = this.world, C = CONFIG.ramp; yield* wait(CONFIG.classifier.settleS); while (this.overRamp()) yield;
     const bin = BINS.findIndex((b) => b.id === p.type.cat); this.say('read', p, bin);
     const b = chuteTurn(bin); yield* this.aim(b); yield* wait(0.08);
     const up = steps(C.lowerS); for (let i = 1; i <= up; i += 1) { this.tip = C.loweredDeg * DEG * ease(i / up); w.setRamp(b, this.tip); yield; }
@@ -250,6 +257,8 @@ export class Cycle {
     return this.shake(CONFIG.tray.nudgeS, N.strength + N.more * Math.min(tries, 5), () => ({ walk: to, gather: N.gather }));
   }
 }
+// how the arm swings across: gently away, gently in, and no more hurry in between than it needs
+const sweep = (u) => u * u * (3 - 2 * u);
 // constant speed with soft ends
 const swing = (u, e) => { const k = clamp(e, 0.02, 0.5), v = 1 / (1 - k), r = (x) => (v * x * x) / (2 * k); return u <= 0 ? 0 : u >= 1 ? 1 : u < k ? r(u) : u > 1 - k ? 1 - r(1 - u) : r(k) + v * (u - k); };
 const turning = (a, b) => Math.max(...['pan', 't1', 't2', 'phi', 'roll'].map((k) => Math.abs(a[k] - b[k])));   // the furthest any one joint has to go

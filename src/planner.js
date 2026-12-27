@@ -67,7 +67,10 @@ const raised = (q, z) => { const w = links(q).wrist.p, o = reach([w[0], w[1], w[
 // on to the platform with the part, and off it again once the jaw has opened by `RELEASE`
 export const RELEASE = openFor(12);
 export const onto = (from, to) => curve([from, ...(to.via ? [to.via] : []), { ...to.back, open: from.open }, { ...to.at, open: from.open }]);
-export const off = (to, open, rest) => curve([{ ...to.at, open }, { ...to.back, open }, { ...rest, open }]);
+export const leave = (to, open) => [{ ...to.at, open }, { ...to.back, open }];
+export const off = (to, open, rest) => curve([...leave(to, open), { ...rest, open }]);
+// to over the next part, by way of the poses in `from`: where it is, or its way off the platform
+export const over = (from, hover) => curve([...from, hover]);
 
 export function clears(world, q, ask, except, s = world.shapes) {
   const L = links(q);
@@ -95,7 +98,7 @@ export function covered(world, p) {
   return world.pieces.some((q) => q !== p && q.state === 'tray' && on(q));
 }
 
-// `from` is where the arm will be coming from.
+// `from` is the way the arm will be coming from: one pose, or its way off the platform.
 export function plan(world, from, { patience = 0, why } = {}) {
   const list = onTray(world).filter((p) => !p.slipped && !covered(world, p)).map((p) => { const pts = world.outline(p); let z0 = 1e9, z1 = -1e9; for (const q of pts) { z0 = Math.min(z0, q[2]); z1 = Math.max(z1, q[2]); } return { p, pts, z0, z1, c: world.pos(p) }; });
   if (!list.length) return null;
@@ -185,9 +188,11 @@ function wayDown(world, at, hover) {
   for (let mm = 3; mm < len; mm += mm < 30 ? 4 : 7) { const q = along(at, mm, hover); if (!q || !clears(world, q, ASK_ALL, null) || !free(world, q)) return false; }
   return true;
 }
-// Does it get there from where it is, once it has opened up?
+// Does it get there from where it is, as wide open as it will be by the end? Leaving the
+// platform it starts out with its fingers round a part, so close quarters are all right at first.
 function comesOver(world, from, hover) {
-  const way = curve([{ ...from, open: hover.open }, hover]); for (let i = 0; i <= 40; i += 1) if (!free(world, way(soft(i / 40)))) return false;
+  const off = from.length > 1, way = over(off ? from : [{ ...from[0], open: hover.open }], hover), n = off ? 60 : 40;
+  for (let i = off ? 1 : 0; i <= n; i += 1) { const q = way(soft(i / n)); if (off && i < 8 ? !clears(world, q, ASK_SOLID, null) : !free(world, q)) return false; }
   return true;
 }
 // Does the jaw close without meeting anything but the part?
