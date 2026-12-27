@@ -1,115 +1,62 @@
-# AutoSort — simulation
+# AutoSort simulation
 
-A running model of the [AutoSort](https://github.com/VEXAutoSort/autosort) machine:
-the bucket tips a dose onto the tray, the tray shakes it apart, the arm picks one
-piece and sets it on the ramp, a camera measures it, and the ramp turns to that
-bin and drops it in.
+A physics simulation of [AutoSort](https://github.com/VEXAutoSort/autosort), our tabletop machine for sorting VEX hardware. It runs in the browser at https://vexautosort.github.io/sim/
 
-**[Open it](https://vexautosort.github.io/sim/)** — press Play.
+The bucket starts with 225 mixed parts. It opens and drops 10 to 20 of them onto the tray, the tray shakes them apart, and the arm carries them one at a time to the ramp. The ramp turns to the right bin and tips the part in. When the tray is nearly empty the bucket opens again. At normal speed a full bucket takes a little over an hour, so there are 2x, 4x and 8x settings.
 
-Nothing is pre-recorded. The arm is solved with inverse kinematics from the link
-lengths, the pieces are pushed around by the shake, and every label on screen
-comes out of the same nearest-row match the machine runs.
+Drag to look around, scroll to zoom, space to pause. Follow keeps the camera on the part being sorted. Where something covers that part, it shows through in yellow.
 
-## Why this and not `run.py --sim`
+## How it works
 
-The repo already has a simulator. Its own docstring says what it leaves out:
+The machine is our Onshape assembly. `tools/build-machine.mjs` splits the exported STL into the bodies that move on their own, puts each one on its real pivot, and writes the model the page draws along with the dimensions the physics uses.
 
-> It does not simulate the camera or the IK, so it proves the sequencing and
-> nothing about the optics or the geometry.
+The parts are rigid bodies in [Rapier](https://rapier.rs), stepped 240 times a second, and up to four times finer where they press or strike hardest. None of their motion is animated. The door, tray, arm and ramp move the way their servos would, and the parts get pushed, shaken and dropped by them.
 
-That is the gap this fills. `run.py --sim` answers "does the cycle sequence
-correctly". This answers "does the machine, at its real dimensions, reach the
-pieces, see them, and tell them apart".
+The arm is an SO-101 with its real link lengths and joint limits. Before each pick it checks that the open fingers fit around the part without touching the tray wall, the bucket or another part. If nothing on the tray can be reached, the tray gives a short shake and it looks again.
 
-## Where the numbers come from
+The order of operations, timings and angles follow `cycle.py` and `config.yaml` in the machine's own repo.
 
-Every constant is read off the real machine rather than chosen to look good.
+Runs are repeatable. The page picks from a list in `src/config.js`, and every run on it has been checked from the first part to the last with `tools/check-run.mjs`.
 
-| | | from |
-|---|---|---|
-| link lengths, joint poses | 116 / 135 / 105 mm | `config.yaml` `arm.ik` |
-| pick, place | 10.4 s, 6.6 s | `config.yaml` `arm.timing` |
-| dose, shake, settle | 15 pieces, 2.0 s at 12 Hz, 0.6 s | `config.yaml` `bucket`, `tray` |
-| ramp | 120 deg/s, lower 0.6 s, dwell 0.4 s | `config.yaml` `ramp` |
-| reject thresholds | distance 1.5, margin 0.35 | `config.yaml` `classifier` |
-| the part table | 35 rows | `vex_parts.yaml`, unchanged |
-| pick success | 92% | `hardware/sim.py` |
-| what is in a bucket | 30% screws, 25% nuts, 5% gears | `hardware/sim.py` `MIX` |
+## What is simplified
 
-Two things follow from the hardware rather than from a choice, and both check out:
+- Each part's type is taken as known. The camera views show what the two Arducams would see, but no classifier is running on them, and the seven bins are a general set of categories for now.
+- Once both fingers are touching a part, it is held rigidly until the gripper opens.
+- The tray wall is 14 mm high. In testing, about one part in three thousand hopped over it while shaking, so the simulation carries the wall up a little further without drawing it.
 
-**Camera height.** The Arducam B0495's lens covers 82 degrees across. Putting
-960 px across an 82 degree field at the calibrated 3.17 px/mm requires the
-camera to sit 174 mm above the stage, where one frame covers 303 × 189 mm. The
-tray is 272 × 112. It fits, with margin at the edges, and that is where both
-heads are mounted.
+## Where it differs from the CAD
 
-**Dwell.** Tipped to 35 degrees, a piece on the ramp accelerates at
-g(sin 35 − 0.3 cos 35) ≈ 3200 mm/s² and clears the 190 mm deck in 0.34 s.
-`dwell_s` is 0.4.
+These had to change for the machine to work in simulation. They are probably worth fixing on the real one.
 
-## What a run reports
+- The ramp head and its camera stand on a 15 mm riser. As drawn, the end of the chute is lower than the rims of the bins.
+- The bins sit on a circle around the ramp's axis. As drawn, the chute hits three of them and doesn't reach the other four.
+- The chute is 3 mm lower and 1.4 mm further over, because its top edge stood above the tipped platform and stopped small parts.
+- The bucket door has a 24 mm spout. Without it, parts fall down the gap between the bucket and the tray.
+- The lip over the bucket's mouth is a strip brush. The printed one comes down on whatever is lying there, so the door can't close.
+- The door is levelled by 0.3 degrees, and the arm's links are seated on their servo shafts.
+- The ramp camera's plate has a hole for the lens.
+- The tray's four springs are drawn as coils. The CAD has plain rods.
 
-A full bucket, 240 pieces, run to empty:
+## Working on it
+
+There is no build step. Serve the folder with `python3 -m http.server` and open it.
 
 ```
-220 sorted in 68.7 min (18.7 s each, 192/hour)
-  16 doses, 13 failed picks, 24 to the reject bin
-  89.1% to the right bin
+src/config.js        timings, bins, and the list of runs
+src/cycle.js         what the machine does, in order
+src/planner.js       which part to pick next and how to hold it
+src/arm.js           the SO-101's kinematics
+src/world.js         everything the parts can touch
+src/pieces.js        the 24 kinds of part
+src/sim.worker.js    runs the physics ahead of the display
+src/player.js        plays it back
+src/view/            drawing
 ```
 
-against a specification of 90% to the right bin and about 200 pieces an hour.
-The 24 rejects break down as:
+The tools need `npm install` first.
 
 ```
-  14  a clump the gripper lifted as one piece
-   9  a standoff standing on its end
-   1  a misread under measurement noise
+npm run check -- 7                              run bucket 7 to the end and check it
+npm run buckets                                 fill the three starting buckets again
+npm run machine -- "path/to/Full Assembly.stl"  rebuild the model from a new export
 ```
-
-Both of the first two are the machine working as intended, not failing.
-
-A standoff on its end shows only its hexagonal cross-section, 7.33 × 6.35 mm
-with one hole, which is the same photograph as a low-profile hex nut. Both rows
-are in the part table on purpose, so the margin collapses to zero and the piece
-goes to reject rather than being guessed at. You can watch it happen: the
-reading under the console reads `ambiguous`.
-
-A clump is two pieces that settled touching. A silhouette cannot tell a touching
-pair from one odd part, so the arm lifts both, the ramp measures something that
-matches no row, and the pair is rejected. **This is the single largest loss in
-the machine** — 14 of 24 rejects, about 6% of everything sorted — and it is a
-singulation problem, not a vision one. Shaking longer, dosing fewer than 15, or
-a second shake before the grasp would all move this number.
-
-## Controls
-
-Play, pause, reset. Speed runs the clock at 1× to 8× — 1× is real time, so one
-piece takes about nineteen seconds. **Overlap** is the switch in `config.yaml`:
-with it on, the ramp classifies and dispenses one piece while the arm fetches
-the next, which is most of the throughput. Turn it off and watch the rate fall.
-
-Drag to orbit, scroll to zoom. The two insets at the bottom left are the two
-Arducams, rendered through the real lens angle at the real mounting height.
-
-## Layout
-
-```
-index.html
-styles.css
-src/
-  config.js      the machine's constants, ported from config.yaml
-  catalog.js     the part table and nearest-row matching, ported from catalog.py
-  layout.js      where everything sits, taken off the Onshape assembly
-  geometry.js    real geometry for every row of the part table
-  machine.js     base, bins, ramp, tray, bucket, the two camera rigs
-  arm.js         the SO-101, and the inverse kinematics
-  world.js       the pieces, and what happens to them
-  cycle.js       the run loop, following cycle.py step for step
-  scene.js       renderer, lighting, the two camera insets
-  main.js        wiring
-```
-
-No build step and no dependencies to install. three.js comes from a CDN, and
-the page is static — `python3 -m http.server` in this directory is enough.

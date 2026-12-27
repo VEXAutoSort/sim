@@ -1,94 +1,63 @@
-// Inverse kinematics for the arm as it is actually built.
+// The SO-101, solved the way its controller has to solve it.
 //
-// The shoulder carries a turntable about Z and, at the same point, a pitch
-// joint. Everything after it turns about one horizontal direction, so from the
-// pan onwards the arm is planar: solve it in two dimensions in the plane the
-// pan has swung to, exactly as the real controller does.
-//
-// Link lengths are the distances between the bearing centres tools/joints.py
-// found, not the figures in config.yaml, which belong to a different arm.
+// A pose is six angles in radians. t1, t2 and phi are how far the upper arm, the
+// forearm and the gripper point above the horizontal, so phi = -60 degrees is a
+// gripper leaning well over and -90 would be straight down, which this wrist
+// cannot do above the tray. roll turns the gripper about its own length. At
+// roll 0 the jaws close sideways, with the fixed finger on the left.
+import M from './machine-data.js';
+import { PI, DEG, sin, cos, atan2, acos, hypot, mul, rotX, rotY, rotZ, apply, add } from './detmath.js';
 
-import * as THREE from 'three';
-import { RIG, PLANAR_AXIS } from './rig.js';
-import { setJoint } from './machine.js';
+const A = M.arm;
+export const PAN = A.pan, TOOL = A.tool, PAD = A.pad;
+export const JAW_AT = A.jaw, CLOSED = A.closed;
 
-const D2R = Math.PI / 180;
-const R2D = 180 / Math.PI;
+// Joint limits from the SO-101 description, a degree or two inside the stops.
+const BASE_FACES = 90 * DEG;
+export function limits(q) {
+  const lift = 76.03 * DEG - q.t1, elbow = q.t1 - q.t2 - 73.82 * DEG, wrist = q.t2 - q.phi - 2.21 * DEG;
+  let pan = q.pan - BASE_FACES; while (pan > PI) pan -= 2 * PI; while (pan < -PI) pan += 2 * PI;
+  return Math.abs(pan) < 108 * DEG && Math.abs(lift) < 98 * DEG && Math.abs(elbow) < 95 * DEG && Math.abs(wrist) < 94 * DEG
+    && q.roll > -251 * DEG && q.roll < 66 * DEG;
+}
+export const wrapRoll = (r) => { while (r > 66 * DEG) r -= 2 * PI; while (r < -251 * DEG) r += 2 * PI; return r; };
 
-export const SHOULDER = RIG.arm.shoulder.at;
-export const L1 = RIG.arm.link1;          // 137.6
-export const L2 = RIG.arm.link2;          // 123.9
-export const TOOL = 158.3;                // wrist_flex bearing down to the jaws
+// orientation of the gripper: columns are its approach, its closing direction, its jaw axis
+export const gripperR = (pan, phi, roll) => mul(rotZ(pan), mul(rotY(-phi), rotX(roll)));
 
-// At pan = 0 the arm reaches along this bearing: square to the pitch axis.
-export const FORWARD_DEG = Math.atan2(-PLANAR_AXIS[0], PLANAR_AXIS[1]) * R2D;
-
-// Rotating about the pitch axis by a positive angle pitches the arm DOWN, so
-// every pitch below comes out negated -- which is also how config.yaml writes
-// shoulder_lift.
-export function solveIK(x, y, z) {
-  const dx = x - SHOULDER[0], dy = y - SHOULDER[1];
-  const az = Math.atan2(dy, dx) * R2D;
-  const r = Math.hypot(dx, dy);
-  const zz = z - SHOULDER[2];
-
-  for (let deg = -90; deg <= -28; deg += 2) {
-    const phi = deg * D2R;
-    const wr = r - TOOL * Math.cos(phi);        // wrist_flex bearing, in-plane
-    const wz = zz - TOOL * Math.sin(phi);
-    const D = Math.hypot(wr, wz);
-    if (D > L1 + L2 - 0.5 || D < Math.abs(L1 - L2) + 0.5) continue;
-
-    const c = (D * D + L1 * L1 - L2 * L2) / (2 * L1 * D);
-    if (c < -1 || c > 1) continue;
-    const a1 = Math.atan2(wz, wr) + Math.acos(c);          // elbow up
-    const a2 = Math.atan2(wz - L1 * Math.sin(a1), wr - L1 * Math.cos(a1));
-
-    return {
-      shoulder_pan: az - FORWARD_DEG,
-      shoulder_lift: -a1 * R2D,
-      elbow_flex: -(a2 - a1) * R2D,
-      wrist_flex: -(phi - a2) * R2D,
-      wrist_roll: 0,
-      toolPitch: deg,
-      reach: r,
-    };
-  }
-  return null;
+// joint angles that put the wrist pivot at `w` with the gripper pitched at phi; null if it cannot
+export function reach(w, phi, roll) {
+  const dx = w[0] - PAN[0], dy = w[1] - PAN[1], r = hypot(dx, dy) - A.lift[0], z = w[2] - A.lift[1], d = hypot(r, z);
+  if (d > A.L1 + A.L2 - 1 || d < 40) return null;
+  const t1 = atan2(z, r) + acos((d * d + A.L1 * A.L1 - A.L2 * A.L2) / (2 * A.L1 * d));
+  const t2 = atan2(z - A.L1 * sin(t1), r - A.L1 * cos(t1));
+  const q = { pan: atan2(dy, dx), t1, t2, phi, roll };
+  return limits(q) ? q : null;
 }
 
-export const POSES = {
-  home:      { shoulder_pan: 0, shoulder_lift: -96, elbow_flex: 104, wrist_flex: 42, wrist_roll: 0, gripper: 50 },
-  trayHover: { shoulder_pan: 0, shoulder_lift: -58, elbow_flex: 72, wrist_flex: 14, wrist_roll: 0, gripper: 60 },
-};
-
-const KEYS = ['shoulder_pan', 'shoulder_lift', 'elbow_flex', 'wrist_flex', 'wrist_roll', 'gripper'];
-
-// Smooth joint-space interpolation: what a servo-interpolated move looks like.
-export function blend(from, to, t) {
-  const e = t * t * (3 - 2 * t);
-  const out = {};
-  for (const k of KEYS) {
-    const a = from[k] ?? 0, b = to[k] ?? a;
-    out[k] = a + (b - a) * e;
-  }
+// where every link is
+export function links(q) {
+  const Rp = rotZ(q.pan), P = [PAN[0], PAN[1], 0], out = {};
+  out.shoulder = { p: P, R: Rp };
+  out.upper = { p: add(P, apply(Rp, [A.lift[0], 0, A.lift[1]])), R: mul(Rp, rotY(-q.t1)) };
+  out.fore = { p: add(out.upper.p, apply(out.upper.R, [A.L1, 0, 0])), R: mul(Rp, rotY(-q.t2)) };
+  out.wrist = { p: add(out.fore.p, apply(out.fore.R, [A.L2, 0, 0])), R: mul(Rp, rotY(-q.phi)) };
+  out.gripper = { p: out.wrist.p, R: gripperR(q.pan, q.phi, q.roll) };
+  out.jaw = { p: add(out.gripper.p, apply(out.gripper.R, JAW_AT)), R: mul(out.gripper.R, rotZ(CLOSED - q.open)) };
   return out;
 }
 
-// Drive the loaded machine's joints from a pose.
-export function applyPose(machine, pose) {
-  for (const k of KEYS) {
-    if (k === 'gripper') continue;
-    const j = machine.arm[k];
-    if (j) setJoint(j, (pose[k] ?? 0) * D2R);
-  }
-}
-
-const TIP_LOCAL = new THREE.Vector3();
-export function tipOf(machine) {
-  const w = machine.arm.wrist_flex;
-  w.updateWorldMatrix(true, false);
-  const rot = new THREE.Matrix4().extractRotation(w.matrixWorld);
-  const pos = new THREE.Vector3().setFromMatrixPosition(w.matrixWorld);
-  return TIP_LOCAL.set(0, 0, -TOOL).applyMatrix4(rot).add(pos).clone();
+export const mix = (a, b, u) => ({ pan: a.pan + (b.pan - a.pan) * u, t1: a.t1 + (b.t1 - a.t1) * u, t2: a.t2 + (b.t2 - a.t2) * u, phi: a.phi + (b.phi - a.phi) * u, roll: a.roll + (b.roll - a.roll) * u, open: a.open + (b.open - a.open) * u });
+const KEYS = ['pan', 't1', 't2', 'phi', 'roll'];
+// a smooth curve through several poses, so a carry is one motion rather than a chain of stops
+export function curve(knots) {
+  const n = knots.length, s = [0];
+  for (let i = 1; i < n; i += 1) { let d = 0.02; for (const k of KEYS) d = Math.max(d, Math.abs(knots[i][k] - knots[i - 1][k])); s.push(s[i - 1] + d); }
+  const slope = knots.map((_, i) => { const o = {}; for (const k of KEYS) o[k] = i === 0 ? (knots[1][k] - knots[0][k]) / (s[1] - s[0]) : i === n - 1 ? (knots[i][k] - knots[i - 1][k]) / (s[i] - s[i - 1]) : (() => { const a = (knots[i][k] - knots[i - 1][k]) / (s[i] - s[i - 1]), b = (knots[i + 1][k] - knots[i][k]) / (s[i + 1] - s[i]); return a * b <= 0 ? 0 : (2 * a * b) / (a + b); })(); return o; });
+  return (u) => {
+    const x = u * s[n - 1]; let i = 0; while (i < n - 2 && x > s[i + 1]) i += 1;
+    const h = s[i + 1] - s[i], t = (x - s[i]) / h, t2 = t * t, t3 = t2 * t, o = { open: knots[i].open + (knots[i + 1].open - knots[i].open) * t };
+    for (const k of KEYS) o[k] = (2 * t3 - 3 * t2 + 1) * knots[i][k] + (t3 - 2 * t2 + t) * h * slope[i][k] + (3 * t2 - 2 * t3) * knots[i + 1][k] + (t3 - t2) * h * slope[i + 1][k];
+    return o;
+  };
 }

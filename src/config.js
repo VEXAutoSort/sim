@@ -1,99 +1,51 @@
-// Machine constants. Every value here is read straight out of the real
-// machine's config.yaml, so the simulation runs on the numbers the hardware
-// runs on. Changing one here changes the behaviour exactly as it would there.
-//
-// Lengths are millimetres, angles degrees, times seconds.
+// The numbers the machine runs on. Timings and angles are the ones in
+// autosort/config.yaml; anything with no counterpart there says why.
+// Millimetres, degrees, seconds.
 
 export const CONFIG = {
-  run: {
-    targetPieces: 240,     // config.yaml says 100; the bucket here holds more
-    maxPickFailures: 6,
-    overlap: true,         // arm fetches the next piece while the ramp dispenses
-  },
+  pieces: 225,                 // what the hopper is loaded with
+  overlap: true,               // the arm fetches the next piece while the ramp sorts this one
 
   bucket: {
-    dosePieces: 15,
-    openDeg: 42,
-    openS: 0.8,
-    emptyDoses: 3,
+    dose: [10, 20],            // pieces per opening
+    aim: [13, 16],             // how many it tries for
+    closeS: 0.13,              // parts still come over the lip for about this long once it starts to shut
+    crackDeg: 5,               // the door swings to here at once, then creeps
+    creepDegPerS: 4,
+    steady: 2,                 // and stops creeping while this many are on their way out
+    maxDeg: 17.5,              // any further and the spout would dip below the tray rim
+    jiggleDeg: 0.6,            // the servo dithers so parts cannot bridge across the gap
+    lastDeg: 1.6,              // and harder for the last few, which have nothing behind them
+    jiggleHz: 11,
+    shutDegPerS: 70, stallDeg: 1.5,       // if it catches a long part standing in the mouth it stalls, and shakes by this much
   },
-
   tray: {
-    vibrateS: 2.0,
-    nudgeS: 0.7,
-    settleS: 0.6,
-    shakeDeg: 6.0,
-    shakeHz: 12.0,
+    vibrateS: 2.0, nudgeS: 0.7, settleS: 0.6, shakeHz: 12, shakeDeg: 6,
+    hornMm: 24,                // servo horn: six degrees of it is 2.5 mm of throw
+    heave: 1.15, slide: 0.6, rock: 0.7,   // how the springs share that out: up, across, and how much further the edges travel
+    turnover: 0.45, carry: { walk: [-1, -0.1], gather: -0.8 }, settle: { walk: [0, -0.05], gather: 0.55 },
+    leave: 3,                  // this few awkward parts can wait for the next dose to be shaken in with them
+    nudge: { strength: 1.35, more: 0.05, gather: 0.6, pull: 35, to: [450, 42] },
   },
-
   arm: {
-    moveS: 2.8,            // one waypoint
-    gripS: 1.0,            // gripper open or close
-    pickS: 10.4,           // grip + 3 moves + grip
-    placeS: 6.6,           // 2 moves + grip
-    pickSuccess: 0.92,     // the rest are what the retry path is for
-    ik: {
-      link1: 116.0,        // shoulder pivot to elbow
-      link2: 135.0,        // elbow to wrist pivot
-      toolLen: 105.0,      // wrist pivot to gripper tip
-      baseHeight: 120.0,   // shoulder pivot above the tray
-      surfaceZ: 12.0,      // gripper-tip height at the grasp
-      approachClearance: 60.0,
-    },
+    moveS: 2.8, gripS: 1.0,    // a pick is grip + 3 moves + grip = 10.4 s, a place 2 moves + grip = 6.6 s
+    clearance: 60,             // hover this far back along the approach
+    maxGrasp: 44,              // widest part the jaw is asked to straddle
   },
-
-  camera: {
-    pxPerMm: 3.17,         // scripts/calibrate_scale.py writes this
-    noiseMm: 0.22,         // segmentation slop on top of pixel quantisation
-  },
-
-  classifier: {
-    maxDistance: 1.5,      // nothing in the table this close -> unknown
-    minConfidence: 0.35,   // two labels fit about equally well -> unknown
-    settleS: 0.4,
-  },
-
-  ramp: {
-    degPerS: 120.0,
-    lowerS: 0.6,
-    raiseS: 0.6,
-    dwellS: 0.4,
-    loweredDeg: 35,
-  },
-
-  // What a bucket of VEX hardware actually looks like, roughly, by count.
-  mix: {
-    screw: 0.30,
-    nut: 0.25,
-    spacer: 0.20,
-    standoff: 0.12,
-    collar: 0.08,
-    gear: 0.05,
-  },
+  classifier: { settleS: 0.4 },
+  ramp: { degPerS: 120, loweredDeg: 35, lowerS: 0.6, dwellS: 0.4, raiseS: 0.6 },
 };
 
-// How often each row of the part table turns up inside its own label. A bucket
-// is mostly short screws, standard keps nuts and small gears; the long
-// standoffs and the 84 tooth gear are the ones you own a few of.
-//
-// This is a property of a lab's bucket, not of the part table, which is why it
-// lives here and not in vex_parts.yaml. Anything unlisted is 1.
-export const ROW_WEIGHT = {
-  'gear 12T': 3, 'gear 1': 3, 'gear 36T': 2, 'gear 60T': 0.8, 'gear 84T': 0.4,
+// Ring order, starting furthest round. Generic for now: one bin per kind of part,
+// and one for anything that is not a kind the machine knows.
+export const BINS = [
+  { id: 'gear', name: 'Gears', colour: 0x5f9e6e }, { id: 'standoff', name: 'Standoffs', colour: 0x8a93a3 },
+  { id: 'screw', name: 'Screws', colour: 0x4f7fc4 }, { id: 'nut', name: 'Nuts', colour: 0xd39a3c },
+  { id: 'spacer', name: 'Spacers', colour: 0x9a77b8 }, { id: 'collar', name: 'Collars', colour: 0x3f9da6 },
+  { id: 'other', name: 'Other', colour: 0xc2584a },
+];
 
-  'hex nut 11/32': 8, 'low-profile hex nut 1/4': 1,
-
-  'nylon spacer 0.375" OD': 4, 'nylon spacer 0.5" OD': 2,
-  'plastic spacer 4.6': 5, 'plastic spacer 8.0': 4,
-
-  'screw 0.25"': 3, 'screw 0.375"': 4, 'screw 0.5"': 6, 'screw 0.625"': 4,
-  'screw 0.75"': 4, 'screw 1"': 3, 'screw 1.25"': 2, 'screw 1.5"': 1.5,
-  'screw 2"': 1, 'screw 2.25"': 0.6, 'screw 2.5"': 0.5,
-
-  'standoff 0.25"': 2, 'standoff 0.5"': 4, 'standoff 0.75"': 3, 'standoff 1"': 4,
-  'standoff 1.5"': 3, 'standoff 2"': 2.5, 'standoff 2.5"': 1.5, 'standoff 3"': 1.5,
-  'standoff 4"': 1, 'standoff 5"': 0.6, 'standoff 6"': 0.5,
-};
-
-// Bin order around the ring, reject last. The ramp parks on reject.
-export const BIN_ORDER = ['gear', 'standoff', 'screw', 'nut', 'spacer', 'collar', 'unknown'];
+// The buckets the page plays, one after another. The physics is exactly repeatable, and each of
+// these has been run from the first part to the last with tools/check-run.mjs: all 225 in the
+// right bin, nothing dropped or left behind, no joint past its stop.
+export const RUNS = [1, 2, 3, 4];

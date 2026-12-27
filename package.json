@@ -2,5 +2,19 @@
   "name": "autosort-sim",
   "private": true,
   "type": "module",
-  "description": "A geometric twin of the VEX AutoSort machine. Static site, no build step."
+  "description": "A physics simulation of the VEX AutoSort machine. The site is static and has no build step; the dev dependencies are only for tools/.",
+  "scripts": {
+    "vendor": "node tools/vendor.mjs",
+    "machine": "node tools/build-machine.mjs",
+    "buckets": "node tools/fill-hopper.mjs 1 2 3",
+    "check": "node tools/check-run.mjs"
+  },
+  "devDependencies": {
+    "@dimforge/rapier3d-compat": "0.18.2",
+    "meshoptimizer": "0.22.0",
+    "n8ao": "1.9.4",
+    "three": "0.170.0",
+    "three-bvh-csg": "0.0.16",
+    "three-mesh-bvh": "0.7.8"
+  }
 }
