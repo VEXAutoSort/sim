@@ -1,0 +1,6 @@
+{
+  "name": "autosort-sim",
+  "private": true,
+  "type": "module",
+  "description": "A geometric twin of the VEX AutoSort machine. Static site, no build step."
+}

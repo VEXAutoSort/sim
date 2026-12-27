@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AutoSort</title>
+<meta name="description" content="A running simulation of the VEX AutoSort machine.">
+<link rel="stylesheet" href="styles.css?v=1">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+
+<canvas id="view"></canvas>
+
+<h1>AutoSort</h1>
+
+<div class="camframe" id="frm-tray"></div>
+<div class="camframe" id="frm-ramp"></div>
+<div class="camlabel" id="lbl-tray">tray camera</div>
+<div class="camlabel" id="lbl-ramp">ramp camera</div>
+
+<aside id="tally"></aside>
+
+<div id="read" hidden>
+  <span id="read-name"></span>
+  <span id="read-nums"></span>
+  <span id="read-arrow">&rarr;</span>
+  <span id="read-label"></span>
+</div>
+
+<footer id="console">
+  <button id="play" class="primary">Play</button>
+  <button id="reset">Reset</button>
+  <span class="rule"></span>
+  <span class="field">
+    <span class="key">speed</span>
+    <span class="seg" id="speed">
+      <button data-v="1" class="on">1&times;</button
+      ><button data-v="2">2&times;</button
+      ><button data-v="4">4&times;</button
+      ><button data-v="8">8&times;</button>
+    </span>
+  </span>
+  <span class="field">
+    <span class="key">overlap</span>
+    <button id="overlap" class="toggle on" role="switch" aria-checked="true"><i></i></button>
+  </span>
+  <span class="rule"></span>
+  <span id="stats"></span>
+</footer>
+
+<noscript><p class="fallback">This page needs JavaScript and WebGL.</p></noscript>
+<script type="module" src="src/main.js?v=1"></script>
+</body>
+</html>
