@@ -16,8 +16,15 @@ onmessage = async ({ data }) => {
   if (data.until !== undefined && data.run === run) { until = data.until; if (!going) turn(); }
 };
 
+// How the parts lie in each of the three starting buckets. Fetched at once and kept, so that
+// starting over never waits for the network.
+const lie = (n, tries = 5) => fetch(new URL(`../assets/bucket-${n}.json`, import.meta.url)).then((r) => { if (!r.ok) throw new Error(`bucket ${n}: ${r.status}`); return r.text(); })
+  .catch((e) => { if (tries < 2) throw e; return new Promise((go) => setTimeout(go, 700)).then(() => lie(n, tries - 1)); });
+const starts = [1, 2, 3].map((n) => lie(n)); let wanted = 0;
+
 async function begin({ id, seed }) {
-  const bucket = 1 + ((seed - 1) % 3), start = await (await fetch(new URL(`../assets/bucket-${bucket}.json`, import.meta.url))).json();
+  wanted = id; const bucket = 1 + ((seed - 1) % 3), start = JSON.parse(await starts[bucket - 1]);
+  if (id !== wanted) return;                               // started over again in the meantime
   if (cycle) cycle.world.w.free();
   run = id; until = 0; out = []; frames = 0; events = [];
   cycle = new Cycle(RAPIER, { seed, bucket, start, onEvent: (kind, p, bin) => events.push({ t: cycle ? cycle.time : 0, kind, id: p ? p.id : -1, bin }) });
