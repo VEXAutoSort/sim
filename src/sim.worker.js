@@ -1,5 +1,5 @@
 // The physics runs here, a little ahead of what is on screen, so that a heavy moment
-// like the bucket opening never holds up the drawing.
+// like the bucket opening never holds up the drawing. One worker does one run.
 import RAPIER from '../vendor/rapier.mjs';
 import { Cycle } from './cycle.js';
 import { DT } from './world.js';
@@ -16,17 +16,14 @@ onmessage = async ({ data }) => {
   if (data.until !== undefined && data.run === run) { until = data.until; if (!going) turn(); }
 };
 
-// How the parts lie in each of the three starting buckets. Fetched at once and kept, so that
-// starting over never waits for the network.
+// How the parts lie in each of the three starting buckets. Fetched at once, before it is known
+// which one is wanted, so that starting never waits for the network.
 const lie = (n, tries = 5) => fetch(new URL(`../assets/bucket-${n}.json`, import.meta.url)).then((r) => { if (!r.ok) throw new Error(`bucket ${n}: ${r.status}`); return r.text(); })
   .catch((e) => { if (tries < 2) throw e; return new Promise((go) => setTimeout(go, 700)).then(() => lie(n, tries - 1)); });
-const starts = [1, 2, 3].map((n) => lie(n)); let wanted = 0;
+const starts = [1, 2, 3].map((n) => lie(n));
 
 async function begin({ id, seed }) {
-  wanted = id; const bucket = 1 + ((seed - 1) % 3), start = JSON.parse(await starts[bucket - 1]);
-  if (id !== wanted) return;                               // started over again in the meantime
-  if (cycle) cycle.world.w.free();
-  run = id; until = 0; out = []; frames = 0; events = [];
+  const bucket = 1 + ((seed - 1) % 3), start = JSON.parse(await starts[bucket - 1]); run = id; until = 0; out = []; frames = 0; events = [];
   cycle = new Cycle(RAPIER, { seed, bucket, start, onEvent: (kind, p, bin) => events.push({ t: cycle ? cycle.time : 0, kind, id: p ? p.id : -1, bin }) });
   last = new Float32Array(cycle.world.pieces.length * 7).fill(1e9);
   postMessage({ run, parts: cycle.world.pieces.map((p) => TYPES.indexOf(p.type)) }); frame(); flush();
