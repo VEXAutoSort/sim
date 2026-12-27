@@ -35,6 +35,6 @@ export function corners(t) {
   if (s.k === 'screw') { const L = s.len + s.headH; ring(s.shank / 2, 8, -L / 2, o); ring(s.shank / 2, 8, L / 2 - s.headH, o); for (const z of [L / 2 - s.headH, L / 2]) ring(s.head / 2, 10, z, o); }
   return o;
 }
-for (const t of TYPES) { t.points = corners(t); t.size = Math.max(...t.points.map((p) => Math.sqrt(p[0] ** 2 + p[1] ** 2 + p[2] ** 2))) * 2; }
+for (const t of TYPES) { t.points = corners(t); t.size = Math.max(...t.points.map((p) => Math.sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]))) * 2; }
 
 export const bucketful = () => TYPES.flatMap((t) => Array.from({ length: t.w }, () => t));

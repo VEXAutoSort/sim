@@ -10,7 +10,7 @@
 import M from './machine-data.js';
 import { CONFIG, BINS } from './config.js';
 import { World, DT, HOPPER, TRAY, chuteTurn } from './world.js';
-import { plan, replan, planPlace, along, lineLength, onTray, openFor } from './planner.js';
+import { plan, replan, planPlace, along, lineLength, wayUp, liftFor, onto, off, RELEASE, onTray, openFor } from './planner.js';
 import { curve, links } from './arm.js';
 import { PI, DEG, sin, cos, ease, clamp, hypot } from './detmath.js';
 
@@ -64,7 +64,7 @@ export class Cycle {
     let failures = 0, dry = 0;                            // grabs in a row that came to nothing, and doses
     for (;;) {
       const w = this.world, left = onTray(w).length, more = dry < 4 && w.pieces.some((p) => p.state === 'hopper'); let g = null;
-      if (left) { this.phase = 'picking'; this.landed(); g = plan(w, { patience: failures }); }
+      if (left) { this.phase = 'picking'; this.landed(); g = plan(w, this.pose, { patience: failures }); }
       if (!g && (!left || (more && left <= CONFIG.tray.leave))) {
         while (this.rampBusy) yield;
         if (!more) break;
@@ -75,7 +75,7 @@ export class Cycle {
         // if nudging does not free anything, shake the whole tray up as after a dose
         if (failures % 8 === 0) yield* this.spread(); else yield* this.nudge(failures); continue;
       }
-      if (!(yield* this.pick(g))) { failures += 1; this.stats.missed += 1; if (failures > 1) yield* this.nudge(failures); continue; }
+      if (!(yield* this.pick(g))) { failures += 1; this.stats.missed += 1; yield* this.move([{ ...IDLE, open: this.pose.open }], 1.6); if (failures > 1) yield* this.nudge(failures); continue; }   // out of the camera's way first
       failures = 0;
       yield* this.place(g.piece);
       this.ramp = this.dispatch(g.piece); this.rampBusy = true;
@@ -86,9 +86,9 @@ export class Cycle {
   }
 
   // one smooth motion through the given poses, finishing at rest a little before its time is up
-  * move(knots, seconds, { settle = 0.12 } = {}) {
-    const from = { ...this.pose }, path = curve([from, ...knots]), n = steps(seconds - settle);
-    for (let i = 1; i <= n; i += 1) { this.pose = path(ease(i / n)); yield; }
+  * move(knots, seconds) { yield* this.run(curve([{ ...this.pose }, ...knots]), seconds); }
+  * run(path, seconds, settle = 0.12) {
+    const n = steps(seconds - settle); for (let i = 1; i <= n; i += 1) { this.pose = path(ease(i / n)); yield; }
     yield* wait(settle);
   }
   * jaw(to, seconds, stop = () => false) {
@@ -104,16 +104,17 @@ export class Cycle {
     yield* this.move([{ ...g.hover, open: g.open }], A.moveS);
     { // look again from up here: if it has shifted since it was chosen, line up afresh
       const c = w.pos(p), d = hypot(c[0] - g.seen[0], c[1] - g.seen[1], c[2] - g.seen[2]);
-      if (d > 0.6) { const n = replan(w, p); if (!n) { this.active = null; return false; } g = n; yield* this.jaw(g.open, 0.3); yield* this.move([{ ...g.hover, open: g.open }], Math.max(0.9, turning(this.pose, g.hover) / (85 * DEG))); }
+      if (d > 0.6) { const n = replan(w, p, this.pose); if (!n) { this.active = null; return false; } g = n; yield* this.jaw(g.open, 0.3); yield* this.move([{ ...g.hover, open: g.open }], Math.max(0.9, turning(this.pose, g.hover) / (85 * DEG))); }
     }
-    yield* this.slide(g.hover, g.at, A.moveS, 0.35);
+    const len = lineLength(g.at, g.hover), down = (u) => along(g.at, (1 - ease(u)) * len, g.hover), up = (u) => wayUp(g.at, g.hover, g.lift, u);
+    yield* this.slide(down, A.moveS, 0.35, true);
     // Close. The jaw pushes the part against the fixed finger; it is held once both are touching.
-    const grip = yield* this.close(p);
-    yield* this.slide(g.at, { ...g.hover, open: this.pose.open }, A.moveS, 0.65);
+    const grip = yield* this.close(p), lift = liftFor(w, { ...g.at, open: this.pose.open }, g.hover, grip ? { type: p.type, ...p.hold } : null); if (lift !== null) g.lift = lift;      // go by how it is really held
+    yield* this.slide(up, A.moveS, 0.65, false);
     const both = grip && w.pieces.some((q) => q !== p && q.state === 'tray' && w.pos(q)[2] > TRAY.rim + 15);
     if (both) {                                          // another part has come up with it: put them back and shake them apart
-      yield* this.slide({ ...g.hover, open: this.pose.open }, g.at, A.moveS); w.release(p); p.state = 'tray'; this.trayAsleep = false;
-      yield* this.jaw(g.open, A.gripS); yield* this.slide(g.at, g.hover, A.moveS);
+      yield* this.slide((u) => up(1 - u), A.moveS); w.release(p); p.state = 'tray'; this.trayAsleep = false;
+      yield* this.jaw(g.open, A.gripS); yield* this.slide((u) => down(1 - u), A.moveS);
     }
     if (!grip || both) { this.active = null; p.slipped = true; return false; }
     return true;
@@ -126,32 +127,23 @@ export class Cycle {
     while (this.time - t0 < A.gripS) yield;
     return grip;
   }
-  // Straight line between two poses that differ only along the gripper's own axis. Past
-  // `touch` of the way the parts start to feel the fingers going down, or stop coming up.
-  * slide(a, b, seconds, touch = 2) {
-    const w = this.world, n = steps(seconds - 0.1), down = links(b).gripper.p[2] < links(a).gripper.p[2], open = this.pose.open, len = lineLength(a, b);
-    for (let i = 1; i <= n; i += 1) {
-      const u = ease(i / n); if (u > touch && w.fingersOn !== down) w.fingers(down);
-      const q = down ? along(b, (1 - u) * len, a) || a : along(a, u * len, b) || b; this.pose = { ...q, open }; yield;
-    }
+  // Down to a part or back up from it, `path` giving the pose at each moment. Past `touch` of the
+  // way the loose parts start to feel the fingers going down, or stop coming up.
+  * slide(path, seconds, touch = 2, on = false) {
+    const w = this.world, n = steps(seconds - 0.1), open = this.pose.open;
+    for (let i = 1; i <= n; i += 1) { if (ease(i / n) > touch && w.fingersOn !== on) w.fingers(on); this.pose = { ...path(i / n), open }; yield; }
     yield* wait(0.1);
   }
 
   * place(p) {
-    const w = this.world, A = CONFIG.arm; this.phase = 'carrying';
-    const to = planPlace(w, p, this.pose); p.lean = to.lean;
-    const from = { ...this.pose }, path = curve([from, { ...to.back, open: from.open }, { ...to.at, open: from.open }]), n = steps(A.moveS - 0.1);
-    // if the last part is still on the ramp by half way, slow to a stop there until it has gone
-    for (let u = 0, rate = 1; u < 1;) {
-      const hold = this.rampBusy && u > 0.4; rate = clamp(rate + ((hold ? -1 : 1) * DT) / 0.4, 0, 1); u = Math.min(1, u + rate / n);
-      if (hold) this.phase = 'waiting'; else this.phase = 'carrying'; this.pose = path(ease(u)); yield;
-    }
+    const w = this.world, A = CONFIG.arm; while (this.rampBusy) { this.phase = 'waiting'; yield; }     // the part before is long gone by now; if ever it is not, wait for it here
+    this.phase = 'carrying'; const to = planPlace(w, p, this.pose, IDLE), path = onto(this.pose, to), n = steps(A.moveS - 0.1); p.lean = to.lean;
+    for (let i = 1; i <= n; i += 1) { this.pose = path(ease(i / n)); yield; }
     yield* wait(0.1);
     w.fingers(false); w.release(p); p.state = 'ramp'; this.phase = 'placing';
-    yield* this.jaw(this.pose.open + openFor(12), A.gripS);
+    yield* this.jaw(this.pose.open + RELEASE, A.gripS);
     this.active = null; this.rampPiece = p;
-    const back = { ...to.back, open: this.pose.open };
-    yield* this.move([back, { ...IDLE, open: this.pose.open }], A.moveS);
+    yield* this.run(off(to, this.pose.open, IDLE), A.moveS);
   }
 
   // --- the ramp's program ------------------------------------------------------------
@@ -222,7 +214,7 @@ export class Cycle {
       }
       if (!caught) break;
       const at = this.door, by = clamp(B.crackDeg - 0.5 - at, 0.4, B.stallDeg), m = steps(2 / B.jiggleHz); this.stalls += 1;     // not far enough to start the pile moving
-      for (let i = 1; i <= m; i += 1) { this.door = Math.max(0, at + by * sin(PI * B.jiggleHz * i * DT) ** 2); w.setDoor(this.door); yield; }
+      for (let i = 1; i <= m; i += 1) { const s = sin(PI * B.jiggleHz * i * DT); this.door = Math.max(0, at + by * s * s); w.setDoor(this.door); yield; }
     }
     this.door = 0; w.setDoor(0); this.shutAt = this.time; for (const p of w.pieces) if (p.state === 'hopper' && w.pos(p)[0] > HOPPER.front + 12) w.firm(p, true);
   }

@@ -12,7 +12,7 @@ The machine is our Onshape assembly. `tools/build-machine.mjs` splits the export
 
 The parts are rigid bodies in [Rapier](https://rapier.rs), stepped 240 times a second, and up to four times finer where they press or strike hardest. None of their motion is animated. The door, tray, arm and ramp move the way their servos would, and the parts get pushed, shaken and dropped by them.
 
-The arm is an SO-101 with its real link lengths and joint limits. Before each pick it checks that the open fingers fit around the part without touching the tray wall, the bucket or another part. If nothing on the tray can be reached, the tray gives a short shake and it looks again.
+The arm is an SO-101 with its real link lengths and joint limits. Before each pick it checks that the open fingers fit around the part without touching the tray wall, the bucket or another part, and that the arm and the part can get all the way up again without catching on anything. If nothing on the tray can be reached, the tray gives a short shake and it looks again.
 
 The order of operations, timings and angles follow `cycle.py` and `config.yaml` in the machine's own repo.
 

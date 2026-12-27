@@ -6,9 +6,9 @@
 // the other parts, so a grasp that is returned is one that physically fits.
 import { CONFIG } from './config.js';
 import { TRAY, PLATFORM, ASK_ALL, ASK_SOLID } from './world.js';
-import { TOOL, PAD, JAW_AT, CLOSED, PAN, gripperR, reach, links, wrapRoll } from './arm.js';
+import { TOOL, PAD, JAW_AT, CLOSED, PAN, gripperR, reach, links, curve, wrapRoll } from './arm.js';
 import M from './machine-data.js';
-import { PI, DEG, sin, cos, atan2, hypot, apply, applyT, add, sub, mul, rotZ, clamp } from './detmath.js';
+import { PI, DEG, sin, cos, atan2, hypot, apply, applyT, add, sub, mul, rotZ, transpose, clamp, ease } from './detmath.js';
 
 const JAW_REACH = 80;                                     // jaw axis to the middle of its pad
 export const openFor = (mm) => clamp(mm / JAW_REACH, 0, 1.45);
@@ -57,11 +57,29 @@ export function backOff(q, mm, phi = q.phi) {
 export const lineLength = (a, b) => { const p = links(a).wrist.p, q = links(b).wrist.p; return hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]); };
 export const along = (q, mm, other) => (mm < 1e-6 ? q : backOff(q, mm, q.phi + (other.phi - q.phi) * Math.min(1, mm / Math.max(1e-6, lineLength(q, other)))));
 
-export function clears(world, q, ask, except, { fingers = true } = {}) {
-  const L = links(q), s = world.shapes;
-  if (fingers && (world.hits(s.finger, L.gripper, ask, except) || world.hits(s.jaw, L.jaw, ask, except))) return false;
+// The way up with a part in hand, `u` from 0 to 1: back along the approach, which slopes. With
+// `lift`, that many millimetres straight up first, for a part lying close beside a wall.
+export function wayUp(at, hover, lift, u) {
+  const q = along(at, lineLength(at, hover) * ease(lift ? (u - 0.2) / 0.8 : u), hover); if (!q || !lift) return q;
+  const z = lift * (ease(u / 0.4) - ease((u - 0.4) / 0.6)); return z < 1e-6 ? q : raised(q, z);
+}
+const raised = (q, z) => { const w = links(q).wrist.p, o = reach([w[0], w[1], w[2] + z], q.phi, q.roll); if (o) o.open = q.open; return o; };
+// on to the platform with the part, and off it again once the jaw has opened by `RELEASE`
+export const RELEASE = openFor(12);
+export const onto = (from, to) => curve([from, ...(to.via ? [to.via] : []), { ...to.back, open: from.open }, { ...to.at, open: from.open }]);
+export const off = (to, open, rest) => curve([{ ...to.at, open }, { ...to.back, open }, { ...rest, open }]);
+
+export function clears(world, q, ask, except, s = world.shapes) {
+  const L = links(q);
+  if (world.hits(s.finger, L.gripper, ask, except) || world.hits(s.jaw, L.jaw, ask, except)) return false;
   return !(world.hits(s.palm, L.gripper, ask, except) || world.hits(s.knuckle, L.jaw, ask, except) || world.hits(s.wrist, L.wrist, ask, except) || world.hits(s.fore, L.fore, ask, except));
 }
+
+// Looks along a way are spaced by this: closest together at its two ends, where things are near.
+const soft = (u) => u * u * (3 - 2 * u);
+// On its way somewhere: clear of everything solid with a little to spare, and so is what it is holding.
+const free = (world, q, part, fat = 'exact') => clears(world, q, ASK_SOLID, null, world.padded) && misses(world, q, part, fat);
+const misses = (world, q, part, fat = 'exact') => { if (!part) return true; const g = links(q).gripper; return !world.hits(world.solid(part.type)[fat], { p: add(g.p, apply(g.R, part.p)), R: mul(g.R, part.R) }, ASK_SOLID, null); };
 
 const inTray = (c) => c[0] > TRAY.x0 - 2 && c[0] < TRAY.x1 + 2 && c[1] > TRAY.y0 - 2 && c[1] < TRAY.y1 + 2 && c[2] > 74 && c[2] < 125;
 export const onTray = (world) => world.pieces.filter((p) => p.state === 'tray' && inTray(world.pos(p)));
@@ -77,12 +95,13 @@ export function covered(world, p) {
   return world.pieces.some((q) => q !== p && q.state === 'tray' && on(q));
 }
 
-export function plan(world, { patience = 0, why } = {}) {
+// `from` is where the arm will be coming from.
+export function plan(world, from, { patience = 0, why } = {}) {
   const list = onTray(world).filter((p) => !p.slipped && !covered(world, p)).map((p) => { const pts = world.outline(p); let z0 = 1e9, z1 = -1e9; for (const q of pts) { z0 = Math.min(z0, q[2]); z1 = Math.max(z1, q[2]); } return { p, pts, z0, z1, c: world.pos(p) }; });
   if (!list.length) return null;
   for (const a of list) { a.gap = 60; for (const b of list) if (a !== b) a.gap = Math.min(a.gap, between(a.pts, b.pts, DIRS)); a.rank = (a.gap > 4 ? 1000 : a.gap * 100) + a.p.type.size - Math.max(0, a.z0 - TRAY.floor - 1) * 200; }
   list.sort((a, b) => b.rank - a.rank || a.p.id - b.p.id);
-  for (const it of list) { const w = {}, g = grasp(world, it, patience, w); if (g) return g; if (why) why.push([it.p, w]); }
+  for (const it of list) { const w = {}, g = grasp(world, it, from, patience, w); if (g) return g; if (why) why.push([it.p, w]); }
   return null;
 }
 
@@ -113,7 +132,7 @@ function across(world, p) {
   return out;
 }
 
-function grasp(world, it, patience, why = {}) {
+function grasp(world, it, from, patience, why = {}) {
   const no = (k) => { why[k] = (why[k] || 0) + 1; };
   const { p, pts, c, z0, z1 } = it, s = p.type.shape, Rp = world.rot(p), ax = [Rp[2], Rp[5], Rp[8]], lying = s.k !== 'box' && Math.abs(ax[2]) < 0.6;
   const solids = s.k === 'screw' ? [pts.slice(0, 16), pts.slice(16)] : [pts];
@@ -149,18 +168,41 @@ function grasp(world, it, patience, why = {}) {
     const L = links(at), tip = jawLow(L.gripper, shut); if (tip.z + L.gripper.p[2] > o.reachDown || tip.z + L.gripper.p[2] < TRAY.floor + 0.15) { no('tip height'); continue; }
     if (!clears(world, at, ASK_ALL, null)) { no('fit'); continue; }
     // the jaw sweeps this ground as it closes: only the part itself may be in it
-    if (world.hits(world.shapes.jaw, links({ ...at, open: (open + shut) / 2 }).jaw, ASK_ALL, p) || world.hits(world.shapes.jaw, links({ ...at, open: shut }).jaw, ASK_ALL, p)) { no('sweep'); continue; }
-    if (!squeezes(world, p, at, open, o.h)) { no('squeeze'); continue; }
+    if (!sweeps(world, p, at, open, shut)) { no('sweep'); continue; }
+    const grip = squeezes(world, p, at, open, o.h); if (!grip) { no('squeeze'); continue; }
     const hover = backOff(at, CONFIG.arm.clearance) || [-74, -68, -62, -56, -50].map((d) => backOff(at, CONFIG.arm.clearance, Math.max(at.phi, d * DEG))).find(Boolean); if (!hover) { no('hover'); continue; }
     if (!clears(world, hover, ASK_ALL, null) || !wayDown(world, at, hover)) { no('way down'); continue; }
-    return { piece: p, at, hover, width: o.w, open, seen: c };
+    const g = L.gripper, part = { type: p.type, p: applyT(g.R, sub(add(c, grip.push), g.p)), R: mul(transpose(g.R), Rp) }, lift = liftFor(world, { ...at, open: grip.open }, hover, part);
+    if (lift === null || !comesUp(world, { ...at, open: grip.open + SLACK }, hover, lift, null) || !comesUp(world, { ...at, open: Math.max(0, grip.open - SLACK) }, hover, lift, null)) { no('way up'); continue; }
+    if (!comesOver(world, from, hover)) { no('way over'); continue; }
+    return { piece: p, at, hover, lift, width: o.w, open, seen: c };
   }
   return null;
 }
 // Does the open gripper fit all the way down? Close steps near the parts, longer ones above.
 function wayDown(world, at, hover) {
   const len = lineLength(at, hover);
-  for (let mm = 3; mm < len; mm += mm < 30 ? 4 : 7) { const q = along(at, mm, hover); if (!q || !clears(world, q, ASK_ALL, null)) return false; }
+  for (let mm = 3; mm < len; mm += mm < 30 ? 4 : 7) { const q = along(at, mm, hover); if (!q || !clears(world, q, ASK_ALL, null) || !free(world, q)) return false; }
+  return true;
+}
+// Does it get there from where it is, once it has opened up?
+function comesOver(world, from, hover) {
+  const way = curve([{ ...from, open: hover.open }, hover]); for (let i = 0; i <= 40; i += 1) if (!free(world, way(soft(i / 40)))) return false;
+  return true;
+}
+// Does the jaw close without meeting anything but the part?
+function sweeps(world, p, at, open, shut) {
+  const n = Math.max(2, Math.ceil(((open - shut) * JAW_REACH) / 2.5));
+  for (let k = 1; k <= n; k += 1) { const j = links({ ...at, open: open + ((shut - open) * k) / n }).jaw; if (world.hits(world.shapes.jaw, j, ASK_ALL, p) || world.hits(world.shapes.knuckle, j, ASK_ALL, p)) return false; }
+  return true;
+}
+// Does it get back up again, closed on the part and with the part in it? The part starts out
+// touching the tray, so not counting the first millimetre and a half.
+const LIFTS = [0, 12, 20, 30], SLACK = 0.03;               // SLACK: how far off the jaw may end up from where it was expected to stop
+export function liftFor(world, at, hover, part) { for (const l of LIFTS) if (comesUp(world, at, hover, l, part)) return l; return null; }
+function comesUp(world, at, hover, lift, part) {
+  const z = links(at).wrist.p[2] + 1.5;
+  for (let i = 1; i <= 26; i += 1) { const q = wayUp(at, hover, lift, i / 26); if (!q) return false; if (links(q).wrist.p[2] > z && !free(world, q, part)) return false; }
   return true;
 }
 // Close the jaw on paper and look at how it first meets the part. It has to push
@@ -168,11 +210,11 @@ function wayDown(world, at, hover) {
 function squeezes(world, p, at, open, h) {
   let lo = 0, hi = open, k = null;
   for (let i = 0; i < 9; i += 1) { const mid = (lo + hi) / 2; k = world.touch(world.shapes.jaw, links({ ...at, open: mid }).jaw, p); if (k && k.gap <= 0) lo = mid; else hi = mid; }
-  k = world.touch(world.shapes.jaw, links({ ...at, open: hi }).jaw, p); if (!k || k.gap > 1 || k.push[0] * h[0] + k.push[1] * h[1] < SQUARE) return false;
+  k = world.touch(world.shapes.jaw, links({ ...at, open: hi }).jaw, p); if (!k || k.gap > 1 || k.push[0] * h[0] + k.push[1] * h[1] < SQUARE) return null;
   // and the same for the fixed finger, once the part has been pushed across to it
   const g = links(at).gripper; let slide = 0, f = null;
-  for (let i = 0; i < 6; i += 1) { f = world.touch(world.shapes.finger, { p: [g.p[0] - h[0] * slide, g.p[1] - h[1] * slide, g.p[2]], R: g.R }, p, 14); if (!f || f.gap < 0.15) break; const c = -(f.push[0] * h[0] + f.push[1] * h[1]); if (c < 0.2) return false; slide += f.gap / c; }
-  return !!f && slide < 6 && f.push[0] * h[0] + f.push[1] * h[1] < -SQUARE;
+  for (let i = 0; i < 6; i += 1) { f = world.touch(world.shapes.finger, { p: [g.p[0] - h[0] * slide, g.p[1] - h[1] * slide, g.p[2]], R: g.R }, p, 14); if (!f || f.gap < 0.15) break; const c = -(f.push[0] * h[0] + f.push[1] * h[1]); if (c < 0.2) return null; slide += f.gap / c; }
+  return f && slide < 6 && f.push[0] * h[0] + f.push[1] * h[1] < -SQUARE ? { open: Math.max(0, hi - slide / JAW_REACH), push: [h[0] * slide, h[1] * slide, 0] } : null;
 }
 const SQUARE = 0.82;
 const PITCH = [-62, -66, -58, -70, -54, -74, -50, -78, -46, -82, -85], GAP = 1.2;
@@ -184,17 +226,18 @@ function tipRise(q, h, phi, open, shut) {
 }
 const jawLow = (g, open) => { const s = sin(CLOSED - open), co = cos(CLOSED - open), R = g.R; let z = 1e9; for (const p of tipsJaw) z = Math.min(z, R[6] * (JAW_AT[0] + p[0] * co - p[1] * s) + R[7] * (JAW_AT[1] + p[0] * s + p[1] * co) + R[8] * (JAW_AT[2] + p[2])); return { z }; };
 // the same part again, from where it is now
-export function replan(world, p) {
+export function replan(world, p, from) {
   const pts = world.outline(p); let z0 = 1e9, z1 = -1e9; for (const q of pts) { z0 = Math.min(z0, q[2]); z1 = Math.max(z1, q[2]); }
-  return grasp(world, { p, pts, z0, z1, c: world.pos(p) }, 0);
+  return grasp(world, { p, pts, z0, z1, c: world.pos(p) }, from, 0);
 }
 
 // Where to let go: the part's middle on the platform's axis, its lowest corner just
 // off the floor, tilted as little as the arm allows from how it lay on the tray.
-export function planPlace(world, held, from) {
+export function planPlace(world, held, from, rest) {
   const upG = applyT(gripperR(from.pan, from.phi, from.roll), held.upAt);              // the part's "up", seen from the gripper
+  const part = { type: held.type, p: held.hold.p, R: held.hold.R }, vias = [null, raised(from, 22), raised(from, 45)].filter((q, i) => q || !i); let spare = null;
   const search = (degs, rolls, lift) => {
-    let best = null;
+    const found = [];
     for (const deg of degs) for (const dr of rolls) {
       const phi = deg * DEG, roll = wrapRoll(from.roll + dr * DEG); let pan = 169.5 * DEG, W = null, low = 0;
       for (let k = 0; k < 6; k += 1) {
@@ -203,14 +246,23 @@ export function planPlace(world, held, from) {
         W = [PLATFORM.x - mid[0], PLATFORM.y - mid[1], PLATFORM.floor + 1.6 + lift - low]; pan = atan2(W[1] - PAN[1], W[0] - PAN[0]); if (pan < 0) pan += 2 * PI;
       }
       const q = reach(W, phi, roll); if (!q) continue; if (q.pan < 0) q.pan += 2 * PI; q.open = from.open;
-      const u = apply(gripperR(q.pan, phi, roll), upG), cost = (1 - u[2]) * 100 + Math.abs(roll - from.roll) * 1.2 + Math.abs(deg + 48) * 0.05;
-      if (best && cost >= best.cost) continue;
-      const back = backOff(q, 48); if (!back) continue;
-      if (!clears(world, q, ASK_SOLID, null) || !clears(world, back, ASK_SOLID, null)) continue;
-      best = { cost, at: q, back, lean: u[2] };
+      const u = apply(gripperR(q.pan, phi, roll), upG), cost = (1 - u[2]) * 100 + Math.abs(roll - from.roll) * 1.2 + Math.abs(deg + 48) * 0.05, back = backOff(q, 48);
+      if (back) { if (back.pan < 0) back.pan += 2 * PI; found.push({ cost, at: q, back, lean: u[2] }); }
     }
-    return best;
+    for (const to of found.sort((a, b) => a.cost - b.cost)) {
+      if (!clears(world, to.at, ASK_SOLID, null) || !clears(world, to.back, ASK_SOLID, null)) continue;
+      spare = spare || to; for (const via of vias) { to.via = via; if (setsDown(world, from, to, part, rest)) return to; }      // straight there, or up a bit first if something is in the way
+    }
+    return null;
   };
   const by = (a, b, d) => Array.from({ length: Math.floor((b - a) / d) + 1 }, (_, i) => a + i * d);
-  return search(by(-52, -34, 2), by(-40, 40, 10), 0) || search(by(-60, -28, 4), by(-105, 105, 15), 0) || search(by(-60, -28, 4), by(-180, 165, 15), 7);
+  return search(by(-52, -34, 2), by(-40, 40, 10), 0) || search(by(-60, -28, 4), by(-105, 105, 15), 0) || search(by(-60, -28, 4), by(-180, 165, 15), 7) || spare;
+}
+// All the way there with the part, letting go, and all the way back: is it clear?
+function setsDown(world, from, to, part, rest) {
+  const into = onto(from, to), open = from.open + RELEASE, away = off(to, open, rest), ok = (q) => clears(world, q, ASK_SOLID, null);
+  for (let i = 1; i <= 60; i += 1) { const u = i / 60, q = into(soft(u)); if (i > 53 ? !ok(q) || !misses(world, q, part) : !free(world, q, part, u < 0.12 ? 'exact' : 'padded')) return false; }
+  for (let i = 1; i <= 4; i += 1) if (!ok({ ...to.at, open: from.open + (RELEASE * i) / 4 })) return false;
+  for (let i = 1; i <= 50; i += 1) { const q = away(soft(i / 50)); if (i < 7 ? !ok(q) : !free(world, q)) return false; }
+  return true;
 }

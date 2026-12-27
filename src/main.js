@@ -49,7 +49,7 @@ function look(v) {
   glide = { t: 0, from: { target: controls.target.clone(), away: camera.position.clone().sub(controls.target) }, to: { target: o.target, away: o.position.clone().sub(o.target) } }; controls.enabled = false;
 }
 // the part to watch: on the ramp first, then a moment in its bin, then whatever the arm is after
-const watched = () => (player.onRamp >= 0 ? player.onRamp : landed && player.time - landed.t < 0.9 ? landed.id : player.active);
+const watched = () => (player.onRamp >= 0 ? player.onRamp : landed && player.time - landed.t < 1.4 ? landed.id : player.active);
 function steer(dt) {
   const id = watched(), lag = 0.24; if (id >= 0) { player.ahead(id, lag * player.rate, xyz); aim.set(xyz[0], xyz[1], xyz[2]); } else if (player.phase !== 'finished') aim.set(480, 50, 95);
   focus.lerp(aim, 1 - Math.exp(-dt / lag));
@@ -59,6 +59,16 @@ function steer(dt) {
     const away = turnBack(new THREE.Vector3().setFromSpherical(new THREE.Spherical(Math.exp(Math.log(a.radius) + (Math.log(b.radius) - Math.log(a.radius)) * u), a.phi + (b.phi - a.phi) * u, a.theta + d * u)));
     controls.target.lerpVectors(glide.from.target, to, u); camera.position.copy(controls.target).add(away); if (glide.t === 1) { glide = null; controls.enabled = true; }
   } else if (view === 'follow') { camera.position.add(aim.copy(focus).sub(controls.target)); controls.target.copy(focus); }
+  overWall(id >= 0 && (landed?.id === id || (id === player.onRamp && player.tip > 0.02)), dt);
+}
+// Once a part is on its way down the chute, rise to look over the near wall of the bin it is bound
+// for, and come back down afterwards. Whatever angle the view has been dragged to is kept underneath.
+const STEEP = (22 * Math.PI) / 180; let rise = 0, lifted = 0;
+function overWall(on, dt) {
+  if (glide || view !== 'follow') { rise = lifted = 0; return; }
+  rise += ((on ? 1 : 0) - rise) * (1 - Math.exp(-dt / 0.32)); if (!on && rise < 0.002) rise = 0; if (!rise && !lifted) return;
+  const a = new THREE.Spherical().setFromVector3(turnUp(camera.position.clone().sub(controls.target))), own = a.phi + lifted;
+  lifted = rise * Math.max(0, own - STEEP); a.phi = own - lifted; camera.position.copy(controls.target).add(turnBack(new THREE.Vector3().setFromSpherical(a)));
 }
 const turnUp = (v) => new THREE.Vector3(v.x, v.z, -v.y), turnBack = (v) => new THREE.Vector3(v.x, -v.z, v.y);
 

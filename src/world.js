@@ -120,8 +120,10 @@ export class World {
     this.fingers(false);
     // the same shapes for asking "would the arm fit here?". Left to itself the engine works each
     // one out again from its corners at every question, so keep hold of them.
-    const sh = (pts) => { const s = new R.ConvexPolyhedron(Float32Array.from(pts.flat(), (v) => v * S), null), raw = s.intoRaw(); raw.free = () => {}; s.intoRaw = () => raw; return s; };
-    this.shapes = {}; for (const k in H) this.shapes[k] = sh(H[k]);
+    // `padded` is the same arm 0.6 mm fatter all round, for the ways between one place and another.
+    const keep = (s) => { const raw = s.intoRaw(); raw.free = () => {}; s.intoRaw = () => raw; return s; }, corners = (pts) => Float32Array.from(pts.flat(), (v) => v * S);
+    this.shapes = {}; this.padded = {}; for (const k in H) { this.shapes[k] = keep(new R.ConvexPolyhedron(corners(H[k]), null)); this.padded[k] = keep(new R.RoundConvexPolyhedron(corners(H[k]), null, 0.6 * S)); }
+    const solids = new Map(); this.solid = (type) => { if (!solids.has(type)) solids.set(type, { exact: keep(new R.ConvexPolyhedron(corners(type.points), null)), padded: keep(new R.RoundConvexPolyhedron(corners(type.points), null, 0.6 * S)) }); return solids.get(type); };
   }
 
   // Put the fingers exactly where the arm is before the parts can feel them. Simply
