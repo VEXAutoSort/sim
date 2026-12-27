@@ -1,0 +1,180 @@
+{
+  "_": "Which connected solid of the Onshape STL export is what. Solid ids come from tools/segment.py, which splits the triangle soup on shared vertices. Co-ordinates are millimetres in the CAD frame: the STL ships in metres, so everything is scaled by 1000.",
+  "source": "Full Assembly.stl, 300938 triangles, 70 solids, bbox 1553.4 x 1149.4 x 615.3 mm",
+  "groups": {
+    "table": {
+      "solids": [
+        0
+      ],
+      "note": "1553 x 1149 x 46 slab, top face at z = -106.7"
+    },
+    "bins": {
+      "solids": [
+        1,
+        2,
+        3,
+        4,
+        32,
+        37,
+        39
+      ],
+      "note": "seven, fanned round the hub, each ~185 x 185 x 55, floors at z = -102"
+    },
+    "hub_fixed": {
+      "solids": [
+        9,
+        15,
+        23,
+        24,
+        6,
+        16,
+        17,
+        27,
+        29,
+        31,
+        14,
+        7,
+        8,
+        10,
+        11,
+        12,
+        13,
+        18,
+        19,
+        25,
+        26,
+        28,
+        30,
+        33,
+        34,
+        35,
+        36
+      ],
+      "note": "flanged bearing plate and the column bolted to the table"
+    },
+    "ramp": {
+      "solids": [
+        5,
+        20
+      ],
+      "note": "5 is the chute, 20 the bracket it tilts on"
+    },
+    "arm_base": {
+      "solids": [
+        38,
+        40,
+        41
+      ],
+      "note": "pedestal and the pan servo"
+    },
+    "arm_upper": {
+      "solids": [
+        42
+      ]
+    },
+    "arm_fore": {
+      "solids": [
+        43
+      ]
+    },
+    "arm_wrist": {
+      "solids": [
+        52
+      ]
+    },
+    "arm_gripper": {
+      "solids": [
+        55,
+        58,
+        59
+      ]
+    },
+    "tray": {
+      "solids": [
+        45,
+        49,
+        53,
+        54,
+        62,
+        63,
+        56,
+        57,
+        64,
+        65
+      ],
+      "note": "the 160 x 160 pan that shakes"
+    },
+    "tray_stand": {
+      "solids": [
+        44,
+        46,
+        47,
+        66,
+        67
+      ],
+      "note": "base block and the four legs"
+    },
+    "bucket": {
+      "solids": [
+        69
+      ],
+      "note": "the hopper that tips"
+    },
+    "bucket_mount": {
+      "solids": [
+        68
+      ],
+      "note": "trunnion shaft the hopper tips on"
+    },
+    "cam_ramp_post": {
+      "solids": [
+        21
+      ]
+    },
+    "cam_ramp_head": {
+      "solids": [
+        22
+      ]
+    },
+    "cam_tray_post": {
+      "solids": [
+        51,
+        61
+      ]
+    },
+    "cam_tray_head": {
+      "solids": [
+        60
+      ]
+    },
+    "tray_drive": {
+      "solids": [
+        48,
+        50
+      ],
+      "note": "shake motor under the pan, at the tray centre"
+    }
+  },
+  "landmarks": {
+    "hub_centre_xy": [
+      -360.3,
+      -20.8
+    ],
+    "arm_base_xy": [
+      -112.4,
+      -74.6
+    ],
+    "tray_centre_xy": [
+      109.7,
+      29.7
+    ],
+    "bucket_xy": [
+      274.7,
+      29.5
+    ],
+    "table_top_z": -106.7,
+    "arm_to_tray_mm": 246,
+    "arm_to_hub_mm": 254,
+    "arm_swing_deg": 142.4
+  }
+}

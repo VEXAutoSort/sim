@@ -1,0 +1,100 @@
+{
+  "arm_base->arm_upper": {
+    "centre": [
+      271.91,
+      -29.07,
+      86.45
+    ],
+    "axis": [
+      -0.0344,
+      0.0429,
+      0.9985
+    ],
+    "points": 678,
+    "flatness": 0.389
+  },
+  "arm_upper->arm_fore": {
+    "centre": [
+      336.81,
+      -3.34,
+      209.73
+    ],
+    "axis": [
+      0.6913,
+      0.3798,
+      -0.6147
+    ],
+    "points": 439,
+    "flatness": 0.349
+  },
+  "arm_fore->arm_wrist": {
+    "centre": [
+      451.66,
+      51.02,
+      238.6
+    ],
+    "axis": [
+      0.5734,
+      0.312,
+      0.7575
+    ],
+    "points": 1305,
+    "flatness": 0.488
+  },
+  "arm_wrist->arm_gripper": {
+    "centre": [
+      466.08,
+      65.07,
+      212.11
+    ],
+    "axis": [
+      0.8841,
+      0.4313,
+      0.18
+    ],
+    "points": 1512,
+    "flatness": 0.827
+  },
+  "hub_fixed->ramp": {
+    "centre": [
+      -58.82,
+      31.12,
+      155.6
+    ],
+    "axis": [
+      0.8228,
+      0.3811,
+      0.4216
+    ],
+    "points": 2849,
+    "flatness": 0.823
+  },
+  "bucket_mount->bucket": {
+    "centre": [
+      578.11,
+      50.3,
+      181.27
+    ],
+    "axis": [
+      -0.0232,
+      0.0,
+      0.9997
+    ],
+    "points": 22,
+    "flatness": 0.17
+  },
+  "tray_stand->tray": {
+    "centre": [
+      469.96,
+      50.45,
+      73.03
+    ],
+    "axis": [
+      0.0,
+      -0.0,
+      1.0
+    ],
+    "points": 288,
+    "flatness": 0.031
+  }
+}
