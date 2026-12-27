@@ -117,7 +117,9 @@ const mmss = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Mat
 
 function paint() {
   const r = cycle.report;
-  const rate = r.perHour ? `${Math.round(r.perHour)}/hr` : '—/hr';
+  // report.seconds is only filled in when the run ends, so take the rate off
+  // the clock while it is still going
+  const rate = r.sorted && cycle.now ? `${Math.round((3600 * r.sorted) / cycle.now)}/hr` : '—/hr';
   $('stats').innerHTML =
     `${cycle.status} · <b>${r.sorted}</b> sorted · ${r.rejected} reject · ${rate} · ${mmss(cycle.now)}`;
 }

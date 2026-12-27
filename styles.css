@@ -83,13 +83,16 @@ h1 {
   font-size: 11.5px;
   color: var(--dim);
   white-space: nowrap;
+  padding: 5px 12px;
+  border-radius: 8px;
+  background: rgba(14, 15, 18, 0.5);
   opacity: 0;
   transition: opacity 0.35s ease;
 }
 #read.show { opacity: 1; }
 #read-name { color: var(--ink); }
-#read-nums { color: var(--faint); }
-#read-arrow { color: var(--faint); }
+#read-nums { color: #7e828b; }
+#read-arrow { color: #5e626a; }
 #read-label { color: var(--ink); }
 #read.reject #read-label { color: var(--reject); }
 
